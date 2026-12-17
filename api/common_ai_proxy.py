@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -29,6 +30,33 @@ def sensei_base() -> str:
     if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError(f"{BASE_ENV} must be an http loopback URL")
     return raw
+
+
+_AVAILABLE_CACHE: tuple[float, bool] | None = None
+_FOUND_TTL_S = 30.0
+_MISS_TTL_S = 5.0  # a down/starting Sensei must not hide the panel for long
+
+
+def common_ai_available(fetch=None, now=time.monotonic) -> bool:
+    """True only when Sensei actually has the common-use-ai skill installed.
+
+    The Common AI panel is hidden otherwise, so a buyer who installs the
+    engine and web app without the skill never sees a dead button.
+    """
+    global _AVAILABLE_CACHE
+    stamp = now()
+    if _AVAILABLE_CACHE is not None and stamp < _AVAILABLE_CACHE[0]:
+        return _AVAILABLE_CACHE[1]
+    found = False
+    try:
+        if fetch is None:
+            from api.sensei_adapter import _sensei_get_json as fetch
+        skills = fetch("/skills").get("skills", [])
+        found = any(str(sk.get("name") or "").strip() == "common-use-ai" for sk in skills)
+    except Exception:
+        found = False
+    _AVAILABLE_CACHE = (stamp + (_FOUND_TTL_S if found else _MISS_TTL_S), found)
+    return found
 
 
 def forward(path: str, payload: dict | None = None, method: str = "GET") -> tuple[Any, int]:

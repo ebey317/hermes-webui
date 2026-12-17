@@ -13915,6 +13915,10 @@ def handle_get(handler, parsed) -> bool:
         # The page hides panels that need the bundled Hermes agent when chat
         # runs on Sensei (Kanban, Tasks, Logs have no Sensei equivalent yet).
         settings["chat_backend"] = "sensei" if _sb_settings() else "default"
+        from api.common_ai_proxy import common_ai_available as _ca_available
+
+        # Common AI ships separately: the panel only shows when the skill exists.
+        settings["common_ai_available"] = bool(_sb_settings() and _ca_available())
         settings["persisted_speech_keys"] = persisted_speech_settings_keys()
         # Never expose the stored password hash to clients
         settings.pop("password_hash", None)

@@ -7392,3 +7392,4 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
 /* Master AI: the emblem recolours with the theme (see static/brand.js) */
 .brand-logo{filter:var(--brand-filter,none);transition:filter .2s ease}
 html.backend-sensei [data-panel="tasks"],html.backend-sensei [data-panel="kanban"],html.backend-sensei [data-panel="logs"]{display:none !important}
+html.common-ai-off [data-panel="common-ai"]{display:none !important}

@@ -76,6 +76,7 @@
     try {
       fetch('/api/settings').then(function (r) { return r.json(); }).then(function (d) {
         if (d && d.chat_backend === 'sensei') document.documentElement.classList.add('backend-sensei');
+        document.documentElement.classList.toggle('common-ai-off', !(d && d.common_ai_available));
       }).catch(function () {});
     } catch (e) { /* cosmetic */ }
   }

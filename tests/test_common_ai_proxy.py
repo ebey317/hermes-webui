@@ -127,3 +127,29 @@ def test_non_loopback_base_is_rejected(monkeypatch):
     monkeypatch.setenv(proxy.BASE_ENV, "http://example.com:8080")
     body, status = proxy.forward(proxy.GET_PATH)
     assert status == 500 and "loopback" in body["error"]
+
+
+def test_available_only_when_the_skill_is_installed(monkeypatch):
+    from api import common_ai_proxy as p
+
+    monkeypatch.setattr(p, "_AVAILABLE_CACHE", None)
+    with_skill = {"skills": [{"name": "other"}, {"name": "common-use-ai"}]}
+    assert p.common_ai_available(fetch=lambda path: with_skill) is True
+
+    monkeypatch.setattr(p, "_AVAILABLE_CACHE", None)
+    assert p.common_ai_available(fetch=lambda path: {"skills": [{"name": "other"}]}) is False
+
+
+def test_available_is_false_when_sensei_is_down_and_recovers_quickly(monkeypatch):
+    from api import common_ai_proxy as p
+
+    clock = [100.0]
+    monkeypatch.setattr(p, "_AVAILABLE_CACHE", None)
+
+    def down(path):
+        raise OSError("down")
+
+    assert p.common_ai_available(fetch=down, now=lambda: clock[0]) is False
+    clock[0] += 6  # past the 5s miss window, well inside the 30s found window
+    up = {"skills": [{"name": "common-use-ai"}]}
+    assert p.common_ai_available(fetch=lambda path: up, now=lambda: clock[0]) is True
