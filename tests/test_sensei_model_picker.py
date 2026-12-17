@@ -59,3 +59,20 @@ def test_unknown_model_never_repins_sensei(monkeypatch):
     assert seen == []
     sa.apply_sensei_model_pick("nvidia::x/chat-70b")  # offered and different
     assert seen == [{"model": "nvidia::x/chat-70b"}]
+
+
+def test_sensei_reply_is_saved_into_the_chat(tmp_path, monkeypatch):
+    """The reply must be stored and the running state cleared; otherwise the
+    app shows 'Response interrupted' after every Sensei answer."""
+    from api import models
+
+    s = models.new_session(workspace=str(tmp_path))
+    s.pending_user_message = "hello there"
+    s.active_stream_id = "stream-1"
+    s.pending_started_at = 1700000000
+    s.save()
+    sa.persist_sensei_turn(s.session_id, "Hi back!")
+    saved = models.get_session(s.session_id)
+    roles = [(m["role"], m["content"]) for m in saved.messages]
+    assert roles == [("user", "hello there"), ("assistant", "Hi back!")]
+    assert saved.active_stream_id is None and saved.pending_user_message is None

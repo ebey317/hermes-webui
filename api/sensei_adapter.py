@@ -487,6 +487,7 @@ class SenseiChatAdapter:
         from api.config import STREAM_PARTIAL_TEXT, STREAMS_LOCK
 
         install_decision_recorder()
+        self._replies = []
         try:
             with STREAMS_LOCK:
                 STREAM_PARTIAL_TEXT.setdefault(stream_id, "")
@@ -504,6 +505,7 @@ class SenseiChatAdapter:
             self._run_turns(
                 session_id=session_id, msg=msg, stream_id=stream_id, put=put, emit=emit
             )
+            persist_sensei_turn(session_id, "\n\n".join(r for r in self._replies if r))
         except _StreamGone:
             logger.debug("sensei adapter: stream %s gone, stopping", stream_id)
         except _SenseiAbort as abort:
@@ -549,6 +551,7 @@ class SenseiChatAdapter:
                     )
             assert result is not None  # set by round 0 or the previous continue
             reply = str(result.get("reply") or translator.reply_text or "")
+            self._replies.append(reply)
             # Round 0's /agui/run SSE already streamed the reply as token(s);
             # blocking-shape results (continue rounds, tests) still need one.
             if reply and not translator.reply_text:
@@ -1059,6 +1062,33 @@ class _StreamGone(Exception):
 
 class _CancelRequested(Exception):
     pass
+
+
+def persist_sensei_turn(session_id: str, reply: str) -> bool:
+    """Save Sensei's reply into the chat and clear the running state.
+
+    Without this the reply streamed to the screen but was never stored, so
+    the app reloaded the chat, saw no answer and wrote "Response interrupted"
+    (2026-12-17). Mirrors what the normal agent path does at turn end.
+    """
+    import time as _time
+
+    from api.models import get_session
+    from api.streaming import _materialize_pending_user_turn_before_error
+
+    s = get_session(session_id)
+    _materialize_pending_user_turn_before_error(s)
+    s.active_stream_id = None
+    s.pending_user_message = None
+    s.pending_attachments = []
+    s.pending_started_at = None
+    s.pending_user_source = None
+    if reply:
+        s.messages.append(
+            {"role": "assistant", "content": reply, "timestamp": int(_time.time())}
+        )
+    s.save()
+    return True
 
 
 # ── Model picker: serve Sensei's own models ───────────────────────────────
