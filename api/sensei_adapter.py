@@ -1124,7 +1124,19 @@ def apply_sensei_model_pick(model) -> None:
     pin = str(model or "").strip()
     if not pin:
         return
+    # Only a model Sensei itself offered may repin it. The app's stale
+    # default (e.g. openai/gpt-5.4-mini, from the bundled Hermes list) must
+    # never override the operator's chosen Sensei model.
     try:
+        offered = {
+            m["id"]
+            for g in sensei_model_groups(fetch=_sensei_get_json)["groups"]
+            for m in g["models"]
+        }
+        if pin not in offered:
+            return
+        if str(_sensei_get_json("/models").get("active") or "") == pin:
+            return
         SenseiChatAdapter()._post_json("/models", {"model": pin}, timeout_s=8.0)
     except Exception:
         pass

@@ -31,6 +31,7 @@ def test_groups_come_from_sensei_and_filter_junk():
 
 
 def test_pick_is_posted_to_sensei(monkeypatch):
+    monkeypatch.setattr(sa, "_sensei_get_json", fake_fetch)
     seen = []
     monkeypatch.setattr(sa.SenseiChatAdapter, "_post_json", lambda self, path, body, timeout_s=None: seen.append((path, body)) or {})
     sa.apply_sensei_model_pick("nvidia::x/chat-70b")
@@ -45,3 +46,16 @@ def test_get_available_models_uses_sensei_when_enabled(monkeypatch):
     monkeypatch.setattr(sa, "_sensei_get_json", fake_fetch)
     monkeypatch.setattr(sa, "sensei_model_groups", lambda fetch=fake_fetch: sa.sensei_model_groups.__wrapped__(fetch) if False else {"groups": [{"provider_id": "meta"}], "marker": 1})
     assert config.get_available_models().get("marker") == 1
+
+
+def test_unknown_model_never_repins_sensei(monkeypatch):
+    """The app's stale Hermes default must not override Sensei's pinned model
+    (2026-12-17: openai/gpt-5.4-mini silently replaced meta::muse-spark-1.3)."""
+    seen = []
+    monkeypatch.setattr(sa, "_sensei_get_json", fake_fetch)
+    monkeypatch.setattr(sa.SenseiChatAdapter, "_post_json", lambda self, path, body, timeout_s=None: seen.append(body) or {})
+    sa.apply_sensei_model_pick("openai/gpt-5.4-mini")  # not offered by Sensei
+    sa.apply_sensei_model_pick("meta::muse-spark-1.3")  # already active
+    assert seen == []
+    sa.apply_sensei_model_pick("nvidia::x/chat-70b")  # offered and different
+    assert seen == [{"model": "nvidia::x/chat-70b"}]
