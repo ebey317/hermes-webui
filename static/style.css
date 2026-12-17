@@ -2553,6 +2553,7 @@
   .empty-logo{position:relative;display:flex;align-items:center;justify-content:center;margin-bottom:10px;background:none;border:none;border-radius:0;box-shadow:none;}
   .empty-logo::before{content:"";position:absolute;left:50%;top:50%;width:190px;height:190px;transform:translate(-50%,-50%);border-radius:50%;background:var(--logo-glow);z-index:0;pointer-events:none;}
   .empty-logo svg{position:relative;z-index:1;width:88px;height:88px;display:block;}
+  .empty-logo .empty-logo-img{position:relative;z-index:1;width:88px;height:88px;display:block;border-radius:12px;}
   /* Light themes (default :root): deeper, richer gradient holds contrast on
      a pale background; cooler, restrained bloom. */
   :root .empty-logo .hm-g0{stop-color:#0AA6CC;}
@@ -7354,3 +7355,36 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
   .common-ai-input{min-height:44px;font-size:16px;}
   .common-ai-gate-actions{flex-wrap:wrap;}
 }
+
+/* ── Master AI brand (default skin) ──
+   Obsidian #070907 / Deep Emerald #064E3B / Jade #12806A /
+   Champagne Gold #C8A96A / Warm Ivory #F2EAD9. Thin gold rules,
+   generous space, no neon. Solid fills use a deeper jade so Warm Ivory
+   body text clears WCAG AA (5.46:1) on buttons. */
+:root[data-skin="master-ai"],
+:root.dark[data-skin="master-ai"]{
+  color-scheme:dark;
+  --bg:#070907;--sidebar:#0A0F0C;--surface:#0D1612;--surface-subtle:rgba(242,234,217,.03);
+  --surface-subtle-hover:rgba(242,234,217,.06);
+  --topbar-bg:rgba(7,9,7,.98);--main-bg:rgba(7,9,7,.60);--code-bg:#0A1310;
+  --border:rgba(200,169,106,.28);--border2:rgba(200,169,106,.20);
+  --border-subtle:rgba(200,169,106,.11);--border-muted:rgba(200,169,106,.18);
+  --text:#F2EAD9;--strong:#F2EAD9;--muted:#C8A96A;--em:#C8A96A;
+  --accent:#0D6A56;--accent-hover:#12806A;--accent-text:#F2EAD9;
+  --accent-bg:rgba(18,128,106,.12);--accent-bg-strong:rgba(18,128,106,.22);
+  --jade:#12806A;--emerald:#064E3B;--gold:#C8A96A;--blue:#12806A;
+  --focus-ring:rgba(200,169,106,.45);--focus-glow:rgba(200,169,106,.12);
+  --input-bg:rgba(242,234,217,.05);--hover-bg:rgba(242,234,217,.07);
+  --pre-text:#F2EAD9;--code-text:#C8A96A;--code-inline-bg:rgba(200,169,106,.10);
+  --error:#F2A29B;--success:#7FD1AE;--warning:#E6C483;--info:#A9C9BC;
+}
+:root[data-skin="master-ai"] .topbar,
+:root.dark[data-skin="master-ai"] .topbar{background:rgba(7,9,7,.98);border-bottom:1px solid rgba(200,169,106,.25);}
+:root[data-skin="master-ai"] .sidebar,
+:root.dark[data-skin="master-ai"] .sidebar{background:#0A0F0C;border-right:1px solid rgba(200,169,106,.22);}
+:root[data-skin="master-ai"] .session-item.active,
+:root.dark[data-skin="master-ai"] .session-item.active{background:rgba(18,128,106,.18);border-left:2px solid #C8A96A;color:#F2EAD9;}
+:root[data-skin="master-ai"] .composer-box,
+:root.dark[data-skin="master-ai"] .composer-box{background:#0D1612;border-color:rgba(200,169,106,.25);}
+:root[data-skin="master-ai"] .app-dialog,
+:root.dark[data-skin="master-ai"] .app-dialog{background:rgba(13,22,18,.99);border-color:rgba(200,169,106,.28);}
