@@ -29,7 +29,10 @@ def test_terminal_is_opened_by_slash_command_not_permanent_composer_icon():
     assert 'id="terminalSurface"' in html
     assert 'static/terminal.js' in html
     assert './static/terminal.js' in sw
-    assert "xterm@5.3.0" in html
+    # xterm is vendored, so the version is pinned by the vendored VERSION file
+    # and the same-origin asset reference, not a CDN URL.
+    assert "static/vendor/xterm/xterm.js" in html
+    assert _read("static/vendor/xterm/VERSION").strip() == "5.3.0"
 
 
 def test_terminal_surface_uses_composer_flyout_card_pattern():

@@ -19,8 +19,8 @@ def test_prism_theme_link_is_vendored():
     m = re.search(r'<link[^>]*id="prism-theme"[^>]*href="([^"]*)"[^>]*>', src)
     assert m, "prism-theme link must have href"
     href = m.group(1)
-    assert href.startswith("/static/vendor/prismjs/themes/"), href
-    assert Path("." + href).is_file(), href
+    assert href.startswith("static/vendor/prismjs/themes/"), href
+    assert Path(href).is_file(), href
 
 
 def test_prism_js_is_vendored():
@@ -28,9 +28,9 @@ def test_prism_js_is_vendored():
     with open("static/index.html") as f:
         src = f.read()
     for name in ("prism-core.min.js", "prism-autoloader.min.js"):
-        assert "/static/vendor/prismjs/" in src
+        assert "static/vendor/prismjs/" in src
         assert Path("static/vendor/prismjs").rglob(name)
-    assert "Prism.plugins.autoloader.languages_path='/static/vendor/prismjs/components/'" in src
+    assert "Prism.plugins.autoloader.languages_path='static/vendor/prismjs/components/'" in src
     assert not re.search(r"cdn\.jsdelivr\.net", src)
 
 

@@ -586,7 +586,7 @@ def test_package_python_without_agent_stays_fail_closed(import_bootstrap, clean_
     monkeypatch.setattr(bs, "ensure_supported_platform", lambda: None)
     monkeypatch.setattr(sys, "argv", ["bootstrap.py", "--foreground", "--skip-agent-install"])
 
-    with patch.object(bs, "_agent_dir_from_python", return_value=None) as mock_probe, patch.object(bs, "install_hermes_agent") as mock_install, patch.object(bs.venv, "EnvBuilder") as mock_builder, patch.object(os, "execv") as mock_execv, pytest.raises(RuntimeError, match="Hermes Agent was not found"):
+    with patch.object(bs, "_agent_dir_from_python", return_value=None) as mock_probe, patch.object(bs, "install_hermes_agent") as mock_install, patch.object(bs.venv, "EnvBuilder") as mock_builder, patch.object(os, "execv") as mock_execv, pytest.raises(RuntimeError, match="Master AI agent was not found"):
         bs.main()
 
     mock_probe.assert_called_once_with(python_exe)

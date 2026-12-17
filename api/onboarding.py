@@ -776,7 +776,7 @@ def _status_from_runtime(cfg: dict, imports_ok: bool) -> dict:
         state = "ready"
         note_key = "onboarding_notice_system_ready"
         provider_name = _PROVIDER_DISPLAY.get(
-            provider, provider.title() if provider else "Hermes"
+            provider, provider.title() if provider else "Master AI"
         )
         note = f"Hermes is minimally configured and ready to chat via {provider_name}."
     elif provider_configured:
@@ -959,7 +959,7 @@ def get_onboarding_status() -> dict:
             "default_workspace": settings.get("default_workspace")
             or str(DEFAULT_WORKSPACE),
             "password_enabled": is_auth_enabled(),
-            "bot_name": settings.get("bot_name") or "Hermes",
+            "bot_name": settings.get("bot_name") or "Master AI",
         },
         "system": {
             "hermes_found": bool(_HERMES_FOUND),

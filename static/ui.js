@@ -20138,8 +20138,8 @@ function loadPdfInline(container){
       loadPdf(window._pdfjsLib);
     } else if(!_pdfjsLoading){
       _pdfjsLoading=true;
-      const _pdfSrc='/static/vendor/pdfjs-dist/build/pdf.min.mjs';
-      const _pdfWorker='/static/vendor/pdfjs-dist/build/pdf.worker.min.mjs';
+      const _pdfSrc='static/vendor/pdfjs-dist/build/pdf.min.mjs';
+      const _pdfWorker='static/vendor/pdfjs-dist/build/pdf.worker.min.mjs';
       const _pdfBlob=new Blob([`import*as p from'${_pdfSrc}';p.GlobalWorkerOptions.workerSrc='${_pdfWorker}';window._pdfjsLib=p;window._pdfjsReady=true;window.dispatchEvent(new Event('pdfjs-ready'));`],{type:'application/javascript'});
       const s=document.createElement('script');
       s.type='module';
@@ -20201,7 +20201,7 @@ function renderMermaidBlocks(container){
     if(!_mermaidLoading){
       _mermaidLoading=true;
       const script=document.createElement('script');
-      script.src='/static/vendor/mermaid/mermaid.min.js';
+      script.src='static/vendor/mermaid/mermaid.min.js';
       script.onload=()=>{
         if(typeof mermaid!=='undefined'){
           mermaid.initialize({startOnLoad:false,theme:document.documentElement.classList.contains('dark')?'dark':'default',themeVariables:{
