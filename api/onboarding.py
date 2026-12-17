@@ -902,6 +902,15 @@ def get_onboarding_status() -> dict:
     # it by requiring chat_ready to also be true.
     skip_env = os.environ.get("HERMES_WEBUI_SKIP_ONBOARDING", "").strip()
     skip_requested = skip_env in {"1", "true", "yes"}
+    # Master AI: with MASTER_AI_CHAT_BACKEND=sensei, chat goes to Sensei, which
+    # already holds the provider keys (NVIDIA, OpenRouter, Ollama, OpenCode).
+    # This wizard configures the bundled Hermes agent, which is not used, so it
+    # can only confuse (2026-12-17: Lijah set up OpenRouter there and nothing
+    # happened). Treat the instance as pre-configured.
+    from api.sensei_adapter import sensei_backend_enabled
+
+    if sensei_backend_enabled():
+        skip_requested = True
     auto_completed = skip_requested  # unconditional: operator says skip, we skip
 
     # Auto-complete for existing Hermes users: if config.yaml already exists
