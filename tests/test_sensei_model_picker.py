@@ -114,3 +114,30 @@ def test_skills_panel_survives_sensei_being_down():
         raise OSError("down")
 
     assert sa.sensei_skills_payload(fetch=fetch) == {"skills": []}
+
+
+def test_usage_payload_prefers_real_tokens_and_window():
+    from api.sensei_adapter import sensei_usage_payload
+
+    status = {"ctx_window": 200000, "ctx_tokens": 50000}
+    out = sensei_usage_payload({"messages": [{"content": "x" * 4000}]}, fetch=lambda p: status)
+    assert out == {"context_length": 200000, "last_prompt_tokens": 50000}
+
+
+def test_usage_payload_estimates_chars_over_four_when_no_real_count():
+    from api.sensei_adapter import sensei_usage_payload
+
+    msgs = [{"content": "a" * 4000}, {"content": "b" * 4000}]
+    out = sensei_usage_payload({"messages": msgs}, fetch=lambda p: {"ctx_window": 1000000, "ctx_tokens": None})
+    assert out == {"context_length": 1000000, "last_prompt_tokens": 2000}
+
+
+def test_usage_payload_is_empty_when_window_unknown_or_sensei_down():
+    from api.sensei_adapter import sensei_usage_payload
+
+    assert sensei_usage_payload({}, fetch=lambda p: {"ctx_window": None}) == {}
+
+    def boom(path):
+        raise OSError("down")
+
+    assert sensei_usage_payload({}, fetch=boom) == {}

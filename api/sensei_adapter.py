@@ -1049,7 +1049,7 @@ class SenseiChatAdapter:
             logger.exception("sensei adapter: could not build done session payload")
         done_payload: dict = {
             "session": session_payload,
-            "usage": {},
+            "usage": sensei_usage_payload(session_payload),
             "stream_id": stream_id,
             "status": "completed",
             "sensei_route": translator.route or result.get("route"),
@@ -1118,6 +1118,36 @@ def persist_sensei_turn(session_id: str, reply: str) -> bool:
         )
     s.save()
     return True
+
+
+def sensei_usage_payload(session_payload=None, fetch=None) -> dict:
+    """Context-meter numbers for the app's context ring (empty if unknown).
+
+    context_length is the active model's real window from Sensei's /status.
+    last_prompt_tokens is Sensei's real measurement when it has one for the
+    active model; otherwise a chars/4 estimate of the conversation so far,
+    which is the same rule of thumb Sensei's own CLI bar falls back to.
+    """
+    fetch = fetch or _sensei_get_json
+    try:
+        status = fetch("/status")
+        window = int(status.get("ctx_window") or 0)
+    except Exception:
+        return {}
+    if window <= 0:
+        return {}
+    tokens = 0
+    try:
+        tokens = int(status.get("ctx_tokens") or 0)
+    except (TypeError, ValueError):
+        tokens = 0
+    if tokens <= 0:
+        chars = 0
+        for msg in (session_payload or {}).get("messages") or []:
+            content = msg.get("content") if isinstance(msg, dict) else ""
+            chars += len(content) if isinstance(content, str) else len(str(content))
+        tokens = chars // 4
+    return {"context_length": window, "last_prompt_tokens": tokens}
 
 
 def sensei_skills_payload(fetch=None) -> dict:
