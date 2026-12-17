@@ -97,3 +97,20 @@ def test_done_event_carries_the_finished_chat(tmp_path):
     msgs = [(m["role"], m["content"]) for m in done["session"]["messages"]]
     assert msgs == [("user", "hello"), ("assistant", "Hi back!")]
     assert [e for e, _ in events] == ["done", "stream_end"]
+
+
+def test_skills_panel_lists_senseis_skills_not_hermes():
+    def fetch(path, timeout_s=8.0):
+        assert path == "/skills"
+        return {"skills": [{"name": "zeta", "description": "z"}, {"name": "common-use-ai", "description": "Common AI", "version": "1"}, {"description": "nameless"}]}
+
+    out = sa.sensei_skills_payload(fetch=fetch)
+    assert [s["name"] for s in out["skills"]] == ["common-use-ai", "zeta"]
+    assert all(s["enabled"] is True for s in out["skills"])
+
+
+def test_skills_panel_survives_sensei_being_down():
+    def fetch(path, timeout_s=8.0):
+        raise OSError("down")
+
+    assert sa.sensei_skills_payload(fetch=fetch) == {"skills": []}

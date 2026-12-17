@@ -1120,6 +1120,34 @@ def persist_sensei_turn(session_id: str, reply: str) -> bool:
     return True
 
 
+def sensei_skills_payload(fetch=None) -> dict:
+    """Skills panel data from Sensei's own skill folder (GET /skills).
+
+    The bundled Hermes skills loader needs the Hermes agent package, which this
+    app does not ship, so the panel showed "Internal server error".
+    """
+    fetch = fetch or _sensei_get_json
+    try:
+        raw = fetch("/skills").get("skills", [])
+    except Exception:
+        raw = []
+    skills = []
+    for sk in raw:
+        name = str(sk.get("name") or "").strip()
+        if not name:
+            continue
+        skills.append(
+            {
+                "name": name,
+                "description": str(sk.get("description") or ""),
+                "category": "Sensei skills",
+                "enabled": True,
+                "version": str(sk.get("version") or ""),
+            }
+        )
+    return {"skills": sorted(skills, key=lambda x: x["name"])}
+
+
 # ── Model picker: serve Sensei's own models ───────────────────────────────
 # The app's picker used to list the bundled Hermes agent's models. Chat goes
 # to Sensei, so the picker lists Sensei's (NVIDIA, OpenRouter, Ollama,

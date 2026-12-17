@@ -14512,12 +14512,20 @@ def handle_get(handler, parsed) -> bool:
 
     # ── Skills API (GET) ──
     if parsed.path == "/api/skills":
+        from api.sensei_adapter import sensei_backend_enabled, sensei_skills_payload
+
+        if sensei_backend_enabled():
+            return j(handler, sensei_skills_payload())
         qs = parse_qs(parsed.query)
         category = qs.get("category", [None])[0]
         data = _skills_list_from_dir(_active_skills_dir(), category=category)
         return j(handler, {"skills": data.get("skills", [])})
 
     if parsed.path == "/api/skills/usage":
+        from api.sensei_adapter import sensei_backend_enabled as _sb_usage
+
+        if _sb_usage():
+            return j(handler, {"usage": {}})
         from api.skill_usage import read_skill_usage
         raw = read_skill_usage(_active_skills_dir())
         # Pass through agent's format as-is; defensive coercion for fields
