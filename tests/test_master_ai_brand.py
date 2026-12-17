@@ -53,3 +53,31 @@ def test_ninja_icons_replace_old_mark():
         im = Image.open(ROOT / "static" / name)
         assert im.size == (size, size)
         assert len(im.convert("RGB").getcolors(maxcolors=100000) or []) > 10
+
+
+def test_one_time_brand_skin_reset_runs_before_paint():
+    """A browser that saved another skin (the orange 'charizard' from the old
+    setup wizard) is reset to master-ai exactly once, before first paint, and
+    its later choices are respected (the flag key stops repeat resets)."""
+    import pathlib, re, shutil, subprocess, textwrap
+
+    node = shutil.which("node")
+    if not node:
+        import pytest
+
+        pytest.skip("node not available")
+    html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text()
+    first = re.search(r"<script>((?:(?!</script>).)*master-ai-skin-v1.*?)</script>", html, re.S).group(1)
+    code = textwrap.dedent(
+        """
+        const store = {'hermes-skin': 'charizard'};
+        global.localStorage = {getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v)}};
+        eval(process.argv[1]);
+        const afterFirst = store['hermes-skin'];
+        store['hermes-skin'] = 'ares';   // user picks another skin later
+        eval(process.argv[1]);
+        console.log(JSON.stringify([afterFirst, store['hermes-skin']]));
+        """
+    )
+    out = subprocess.run([node, "-e", code, first], capture_output=True, text=True, timeout=30)
+    assert out.stdout.strip() == '["master-ai","ares"]', out.stdout + out.stderr
