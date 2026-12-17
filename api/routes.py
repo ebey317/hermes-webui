@@ -2467,6 +2467,14 @@ def _build_session_list_cache_payload(
             show_kanban_sessions=show_kanban_sessions,
             source_filter=source_filter,
         )
+        # Add Sensei's own CLI transcripts as read-only sidebar rows. They live
+        # outside the CLI state.db and must never be mistaken for writable
+        # sessions or pruned by the interactive CLI cap.
+        from api.sensei_chat import list_sensei_chat_sessions
+
+        sensei_rows = list_sensei_chat_sessions()
+        if sensei_rows:
+            deduped_cli = list(deduped_cli) + sensei_rows
     else:
         diag_stage("filter_webui_sessions")
         webui_sessions = [s for s in webui_sessions if not _is_cli_session_for_settings(s)]
@@ -10167,6 +10175,11 @@ def _cap_recent_cli_sessions(sessions: list[dict], cli_cap: int = CLI_VISIBLE_SE
     cli_seen = 0
     for session in sessions:
         if _is_cli_session_for_settings(session):
+            # Sensei transcripts are a separate read-only archive and must not
+            # be evicted by the interactive CLI window.
+            if session.get("is_sensei_chat"):
+                kept.append(session)
+                continue
             cli_seen += 1
             if cli_seen > cli_cap:
                 continue
@@ -12870,6 +12883,20 @@ def _handle_session_get(handler, parsed) -> bool:
     load_messages = query.get("messages", ["1"])[0] != "0"
     resolve_model_default = "1" if load_messages else "0"
     resolve_model = query.get("resolve_model", [resolve_model_default])[0] != "0"
+    # Sensei transcripts are read-only files outside the session database.
+    # Serve them directly so a sidebar click cannot fall through to the CLI
+    # metadata lookup or expose a 404.
+    from api.sensei_chat import read_sensei_chat_session
+
+    sensei_session = read_sensei_chat_session(sid, include_messages=load_messages)
+    if sensei_session is not None:
+        try:
+            sensei_session = redact_session_data(sensei_session)
+        except Exception:
+            pass
+        if _diag:
+            _diag.finish()
+        return j(handler, {"session": sensei_session})
     # ?msg_limit=N returns a tail window containing the last N visible
     # transcript rows. Hidden tool-result rows do not consume the budget;
     # they are included only when they sit inside the selected window and
