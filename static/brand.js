@@ -70,6 +70,17 @@
     syncFavicon(filter);
   }
 
+  // With Sensei as the backend, hide the panels that only the bundled Hermes
+  // agent can serve (CSS: html.backend-sensei ...).
+  function syncBackend() {
+    try {
+      fetch('/api/settings').then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.chat_backend === 'sensei') document.documentElement.classList.add('backend-sensei');
+      }).catch(function () {});
+    } catch (e) { /* cosmetic */ }
+  }
+  if (typeof document !== 'undefined') syncBackend();
+
   root.brandFilterForAccent = brandFilterForAccent;
   root.syncBrandToSkin = syncBrandToSkin;
   if (typeof module !== 'undefined' && module.exports) module.exports = { brandFilterForAccent: brandFilterForAccent };

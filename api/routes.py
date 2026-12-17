@@ -13883,6 +13883,11 @@ def handle_get(handler, parsed) -> bool:
 
     if parsed.path == "/api/settings":
         settings = load_settings()
+        from api.sensei_adapter import sensei_backend_enabled as _sb_settings
+
+        # The page hides panels that need the bundled Hermes agent when chat
+        # runs on Sensei (Kanban, Tasks, Logs have no Sensei equivalent yet).
+        settings["chat_backend"] = "sensei" if _sb_settings() else "default"
         settings["persisted_speech_keys"] = persisted_speech_settings_keys()
         # Never expose the stored password hash to clients
         settings.pop("password_hash", None)
