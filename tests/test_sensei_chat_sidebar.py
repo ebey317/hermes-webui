@@ -168,3 +168,18 @@ def test_sidebar_webui_filter_excludes_sensei_rows(monkeypatch, tmp_path):
     assert "sensei-chat-1796500000" not in {row["session_id"] for row in payload["sessions"]}
     assert payload["webui_session_count"] == 0
     assert payload["cli_session_count"] == 1
+
+def test_chat_dir_ignores_a_private_HOME_and_uses_the_real_home(monkeypatch, tmp_path):
+    """The service runs with a private HOME; Sensei's chats live in the real one.
+    Oracle: the system user database (pwd), independent of $HOME."""
+    import os
+    import pwd
+    from pathlib import Path
+
+    from api import sensei_chat
+
+    monkeypatch.delenv(sensei_chat.SENSEI_CHAT_DIR_ENV, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "private-home"))
+    expected = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".master_ai_chats"
+    assert sensei_chat.chat_dir() == expected
+    assert tmp_path not in sensei_chat.chat_dir().parents

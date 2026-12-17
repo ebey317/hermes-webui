@@ -39,7 +39,22 @@ def chat_dir() -> Path:
     raw = os.environ.get(SENSEI_CHAT_DIR_ENV)
     if raw:
         return Path(raw).expanduser()
-    return Path.home() / ".master_ai_chats"
+    return _real_home() / ".master_ai_chats"
+
+
+def _real_home() -> Path:
+    """The user's real home folder, from the system user database.
+
+    The web app service runs with a private HOME (so it never touches the
+    user's own settings), but Sensei saves its chats under the real home.
+    Reading $HOME here made the CLI sessions tab permanently empty.
+    """
+    try:
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, OSError):  # Windows or an unknown uid
+        return Path.home()
 
 
 def _timestamp_epoch(value: str) -> float:
