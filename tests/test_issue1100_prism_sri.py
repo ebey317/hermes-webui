@@ -1,74 +1,50 @@
-"""Tests for #1100 — Prism.js SRI integrity check no longer blocks theme CSS."""
+"""Prism assets are vendored same-origin — no CDN, no SRI, no crossorigin needed."""
 import re
+from pathlib import Path
 
 
 def test_prism_theme_link_has_no_integrity():
     """The prism-tomorrow.min.css link must not have an integrity attribute."""
     with open("static/index.html") as f:
         src = f.read()
-    # Find the prism-theme link tag
-    m = re.search(
-        r'<link[^>]*id="prism-theme"[^>]*>',
-        src
-    )
+    m = re.search(r'<link[^>]*id="prism-theme"[^>]*>', src)
     assert m, "prism-theme link must exist"
-    link_tag = m.group(0)
-    assert "integrity=" not in link_tag, \
-        "prism-theme link must not have integrity attribute (causes intermittent failures)"
+    assert "integrity=" not in m.group(0)
 
 
-def test_prism_theme_link_has_crossorigin():
-    """The prism-theme link should still have crossorigin for CORS."""
+def test_prism_theme_link_is_vendored():
+    """Prism CSS is served from the vendored copy, not a CDN."""
     with open("static/index.html") as f:
         src = f.read()
-    m = re.search(
-        r'<link[^>]*id="prism-theme"[^>]*>',
-        src
-    )
-    assert m, "prism-theme link must exist"
-    link_tag = m.group(0)
-    assert "crossorigin" in link_tag, \
-        "prism-theme link should still have crossorigin attribute"
-
-
-def test_prism_theme_version_pinned():
-    """The prism CSS URL must pin the version to prevent breaking changes."""
-    with open("static/index.html") as f:
-        src = f.read()
-    m = re.search(
-        r'<link[^>]*id="prism-theme"[^>]*href="([^"]*)"[^>]*>',
-        src
-    )
+    m = re.search(r'<link[^>]*id="prism-theme"[^>]*href="([^"]*)"[^>]*>', src)
     assert m, "prism-theme link must have href"
     href = m.group(1)
-    assert "@1.29.0" in href, \
-        f"Prism CSS version must be pinned, found href: {href}"
+    assert href.startswith("/static/vendor/prismjs/themes/"), href
+    assert Path("." + href).is_file(), href
 
 
-def test_prism_js_still_has_integrity():
-    """Prism JS files should keep SRI — they are less affected by CDN edge issues."""
+def test_prism_js_is_vendored():
+    """Prism core and autoloader are local files with a local language path."""
     with open("static/index.html") as f:
         src = f.read()
-    # prism-core.min.js
-    assert re.search(r'prism-core\.min\.js[^>]*integrity=', src), \
-        "prism-core.min.js should still have integrity attribute"
-    # prism-autoloader.min.js
-    assert re.search(r'prism-autoloader\.min\.js[^>]*integrity=', src), \
-        "prism-autoloader.min.js should still have integrity attribute"
+    for name in ("prism-core.min.js", "prism-autoloader.min.js"):
+        assert "/static/vendor/prismjs/" in src
+        assert Path("static/vendor/prismjs").rglob(name)
+    assert "Prism.plugins.autoloader.languages_path='/static/vendor/prismjs/components/'" in src
+    assert not re.search(r"cdn\.jsdelivr\.net", src)
+
+
+def test_vendored_prism_has_version_and_license():
+    """The vendored package records its exact version and MIT license."""
+    assert Path("static/vendor/prismjs/VERSION").read_text().strip() == "1.29.0"
+    assert Path("static/vendor/prismjs/LICENSE").is_file()
 
 
 def test_boot_js_set_resolved_theme_no_integrity():
     """_setResolvedTheme in boot.js must not re-apply integrity on theme switch."""
     with open("static/boot.js") as f:
         src = f.read()
-    # _setResolvedTheme function must exist
-    assert "_setResolvedTheme" in src, "_setResolvedTheme function must exist"
-    # Must NOT assign link.integrity with a hash value
-    assert not re.search(r'link\.integrity\s*=\s*["\']sha', src), \
-        "_setResolvedTheme must not set link.integrity to an SRI hash"
-    # Must NOT have a wantIntegrity variable
-    assert "wantIntegrity" not in src, \
-        "wantIntegrity variable should be removed from _setResolvedTheme"
-    # Should clear integrity (set to empty) when switching theme
-    assert re.search(r"link\.integrity\s*=\s*['\"]", src), \
-        "_setResolvedTheme should clear link.integrity on theme switch"
+    assert "_setResolvedTheme" in src
+    assert not re.search(r'link\.integrity\s*=\s*["\']sha', src)
+    assert "wantIntegrity" not in src
+    assert re.search(r"link\.integrity\s*=\s*['\"]", src)

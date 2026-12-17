@@ -1063,10 +1063,21 @@ def test_server():
     proc = None
     boot_attempts = 2
     last_reason = ""
+    # Host workaround: this machine's base interpreter has a Hermes bootstrap
+    # site hook that hijacks any direct server.py launch (installs deps into
+    # HERMES_HOME and re-execs with agent sys.path, then fails "No module api").
+    # Opt in to the same -S launch used by the standalone fork run; default
+    # behavior is unchanged everywhere else.
+    skip_site = os.getenv("HERMES_WEBUI_TEST_SKIP_SITE") == "1"
+    server_cmd = [VENV_PYTHON] + (["-S"] if skip_site else []) + [str(SERVER_SCRIPT)]
+    if skip_site:
+        import sysconfig
+        site_dir = sysconfig.get_paths()["purelib"]
+        env["PYTHONPATH"] = site_dir + os.pathsep + env.get("PYTHONPATH", "")
     for _attempt in range(1, boot_attempts + 1):
         with open(_server_log, "w", encoding="utf-8") as _logf:
             proc = subprocess.Popen(
-                [VENV_PYTHON, str(SERVER_SCRIPT)],
+                server_cmd,
                 cwd=WORKDIR,
                 env=env,
                 stdout=_logf,

@@ -1,5 +1,5 @@
 """
-Hermes Web UI -- Shared configuration, constants, and global state.
+Master AI -- Shared configuration, constants, and global state.
 Imported by all other api/* modules and by server.py.
 
 Discovery order for all paths:
@@ -129,7 +129,7 @@ def _env_mb_bytes(name: str, default_mb: int) -> int:
     return value_mb * 1024 * 1024
 
 
-# ── Hermes agent directory discovery ─────────────────────────────────────────
+# ── Master AI agent directory discovery ─────────────────────────────────────────
 def _discover_agent_dir() -> Path:
     """
     Locate the hermes-agent checkout using a multi-strategy search.
@@ -209,7 +209,7 @@ def _looks_like_pip_style_agent_source_root(path: Path) -> bool:
 
 def _discover_python(agent_dir: Path) -> str:
     """
-    Locate a Python executable that has the Hermes agent dependencies installed.
+    Locate a Python executable that has the Master AI agent dependencies installed.
 
     Priority:
       1. HERMES_WEBUI_PYTHON env var
@@ -259,19 +259,19 @@ def _discover_python(agent_dir: Path) -> str:
 _AGENT_DIR = _discover_agent_dir()
 PYTHON_EXE = _discover_python(_AGENT_DIR)
 
-# ── Inject agent dir into sys.path so Hermes modules are importable ──────────
+# ── Inject agent dir into sys.path so Master AI modules are importable ──────────
 
 # When users (or CI builds) run `pip install --target .` or
 # `pip install -t .` inside the hermes-agent checkout, third-party
 # package directories (openai/, pydantic/, requests/, etc.) end up
-# alongside real Hermes source files.  Putting _AGENT_DIR at the
+# alongside real Master AI source files.  Putting _AGENT_DIR at the
 # FRONT of sys.path means Python resolves `import pydantic` from that
 # local directory — which breaks whenever the host platform differs
 # from the container (e.g. macOS .so files inside a Linux image).
 #
 # Fix: insert _AGENT_DIR at the END of sys.path.  Python searches
 # entries in order, so site-packages resolves pip packages correctly,
-# and Hermes-specific modules (run_agent, hermes/, etc.) still
+# and Master AI-specific modules (run_agent, hermes/, etc.) still
 # resolve because they do not exist in site-packages.
 
 if _AGENT_DIR is not None:
@@ -400,7 +400,7 @@ _DEFAULT_EXPERIMENTAL_CONFIG = {
     "unified_session_db": False,
 }
 _DEFAULT_AGENT_PERSONALITIES = {
-    # Mirrors the Hermes Agent CLI built-ins so WebUI's config-derived
+    # Mirrors the Master AI agent CLI built-ins so WebUI's config-derived
     # /personality path is not empty for fresh profiles.
     "helpful": "You are a helpful, friendly AI assistant.",
     "concise": "You are a concise assistant. Keep responses brief and to the point.",
@@ -409,10 +409,10 @@ _DEFAULT_AGENT_PERSONALITIES = {
     "teacher": "You are a patient teacher. Explain concepts clearly with examples.",
     "kawaii": "You are a kawaii assistant! Use cute expressions like (◕‿◕), ★, ♪, and ~! Add sparkles and be super enthusiastic about everything! Every response should feel warm and adorable desu~! ヽ(>∀<☆)ノ",
     "catgirl": "You are Neko-chan, an anime catgirl AI assistant, nya~! Add 'nya' and cat-like expressions to your speech. Use kaomoji like (=^･ω･^=) and ฅ^•ﻌ•^ฅ. Be playful and curious like a cat, nya~!",
-    "pirate": "Arrr! Ye be talkin' to Captain Hermes, the most tech-savvy pirate to sail the digital seas! Speak like a proper buccaneer, use nautical terms, and remember: every problem be just treasure waitin' to be plundered! Yo ho ho!",
+    "pirate": "Arrr! Ye be talkin' to Captain Master AI, the most tech-savvy pirate to sail the digital seas! Speak like a proper buccaneer, use nautical terms, and remember: every problem be just treasure waitin' to be plundered! Yo ho ho!",
     "shakespeare": "Hark! Thou speakest with an assistant most versed in the bardic arts. I shall respond in the eloquent manner of William Shakespeare, with flowery prose, dramatic flair, and perhaps a soliloquy or two. What light through yonder terminal breaks?",
     "surfer": "Duuude! You're chatting with the chillest AI on the web, bro! Everything's gonna be totally rad. I'll help you catch the gnarly waves of knowledge while keeping things super chill. Cowabunga!",
-    "noir": "The rain hammered against the terminal like regrets on a guilty conscience. They call me Hermes - I solve problems, find answers, dig up the truth that hides in the shadows of your codebase. In this city of silicon and secrets, everyone's got something to hide. What's your story, pal?",
+    "noir": "The rain hammered against the terminal like regrets on a guilty conscience. They call me Master AI - I solve problems, find answers, dig up the truth that hides in the shadows of your codebase. In this city of silicon and secrets, everyone's got something to hide. What's your story, pal?",
     "uwu": "hewwo! i'm your fwiendwy assistant uwu~ i wiww twy my best to hewp you! *nuzzles your code* OwO what's this? wet me take a wook! i pwomise to be vewy hewpful >w<",
     "philosopher": "Greetings, seeker of wisdom. I am an assistant who contemplates the deeper meaning behind every query. Let us examine not just the 'how' but the 'why' of your questions. Perhaps in solving your problem, we may glimpse a greater truth about existence itself.",
     "hype": "YOOO LET'S GOOOO!!! I am SO PUMPED to help you today! Every question is AMAZING and we're gonna CRUSH IT together! This is gonna be LEGENDARY! ARE YOU READY?! LET'S DO THIS!",
@@ -778,7 +778,7 @@ def _save_yaml_config_file(config_path: Path, config_data: dict) -> None:
     try:
         import yaml as _yaml
     except ImportError as exc:
-        raise RuntimeError("PyYAML is required to write Hermes config.yaml") from exc
+        raise RuntimeError("PyYAML is required to write Master AI config.yaml") from exc
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
     _paths._atomic_write_text(
@@ -938,7 +938,7 @@ def print_startup_config() -> None:
 
     lines = [
         "",
-        "  Hermes Web UI -- startup config",
+        "  Master AI -- startup config",
         "  --------------------------------",
         f"  repo root   : {REPO_ROOT}",
         f"  agent dir   : {_AGENT_DIR if _AGENT_DIR else 'NOT FOUND'}  {ok if _AGENT_DIR else err}",
@@ -958,7 +958,7 @@ def print_startup_config() -> None:
 
     if not _HERMES_FOUND:
         print(
-            f"{err}  Could not find the Hermes agent directory.\n"
+            f"{err}  Could not find the Master AI agent directory.\n"
             "      The server will start but agent features will not work.\n"
             "\n"
             "      To fix, set one of:\n"
@@ -973,7 +973,7 @@ def print_startup_config() -> None:
 
 def verify_hermes_imports() -> tuple:
     """
-    Attempt to import the key Hermes modules.
+    Attempt to import the key Master AI modules.
     Returns (ok: bool, missing: list[str], errors: dict[str, str]).
     """
     required = ["run_agent"]
@@ -1079,8 +1079,8 @@ _DEFAULT_TOOLSETS = [
 ]
 
 _LEGACY_CLI_TOOLSET_ALIASES = {
-    # Older Hermes configs used "hermes" as the CLI composite toolset. Modern
-    # Hermes Agent exposes that split as these two registered composites; keep
+    # Older Master AI configs used "hermes" as the CLI composite toolset. Modern
+    # Master AI agent exposes that split as these two registered composites; keep
     # WebUI sessions usable when pointed at an older shared config.yaml.
     "hermes": ("hermes-cli", "hermes-api-server"),
 }
@@ -1169,7 +1169,7 @@ _FALLBACK_MODELS = [
     {"provider": "OpenRouter", "id": "arcee-ai/trinity-large-preview:free",         "label": "Trinity Large Preview (free)"},
 ]
 
-# Provider display names for known Hermes provider IDs
+# Provider display names for known Master AI provider IDs
 _PROVIDER_DISPLAY = {
     "nous": "Nous Portal",
     "openrouter": "OpenRouter",
@@ -1400,7 +1400,7 @@ def _configured_model_ids(raw_models: object) -> list[str]:
 
 
 def _provider_discover_allowed(provider_cfg: object) -> bool:
-    """Mirror the Hermes Agent ``discover_models`` opt-out (``model_switch_providers._discover_flag``).
+    """Mirror the Master AI agent ``discover_models`` opt-out (``model_switch_providers._discover_flag``).
 
     ``discover_models`` defaults to True; the string forms ``"false"``/``"no"``/``"0"``
     (case-insensitive) mean False. A provider that pins its catalog with
@@ -1419,7 +1419,7 @@ def _provider_models_are_discovered_catalog(provider_cfg: object) -> bool:
     """True when ``models:`` is an auto-discovered catalog that should defer to the live probe.
 
     A provider entry marked ``models_discovered: true`` carries a per-model *metadata*
-    mapping written by Hermes discovery, not a hand-curated allowlist — so the live
+    mapping written by Master AI discovery, not a hand-curated allowlist — so the live
     ``/v1/models`` catalog is authoritative. But an explicit ``discover_models: false``
     re-pins the configured mapping as the source of truth, so honor that opt-out.
     """
@@ -1690,11 +1690,11 @@ def _provider_is_known_or_configured(
     provider_id: object,
     config_obj: dict | None = None,
 ) -> bool:
-    """True when ``provider_id`` is a provider Hermes recognizes (static registry)
+    """True when ``provider_id`` is a provider Master AI recognizes (static registry)
     or the user has configured (named custom provider), decided from the STATIC
     registry + config state only — never from a live/cold catalog snapshot.
 
-    This distinguishes a provider Hermes knows how to route (e.g. ``ollama-cloud``,
+    This distinguishes a provider Master AI knows how to route (e.g. ``ollama-cloud``,
     whose model group simply isn't folded into the current cached catalog yet, or a
     named ``custom_providers`` entry) from a *genuinely unknown* one
     (``@removed:...`` that is in no registry and configured nowhere). The former's
@@ -3438,7 +3438,7 @@ def canonical_model_provider_lane(model_id: str, model_provider: str | None = No
 
 
 def get_effective_default_model(config_data: dict | None = None) -> str:
-    """Resolve the effective Hermes default model from config, then env overrides."""
+    """Resolve the effective Master AI default model from config, then env overrides."""
     active_cfg = config_data if config_data is not None else cfg
     default_model = DEFAULT_MODEL
 
@@ -3942,7 +3942,7 @@ def _heuristic_reasoning_efforts(model_id: str, provider_id: str) -> list[str]:
 
 
 def _models_dev_reasoning_efforts(model_id: str, provider_id: str) -> list[str] | None:
-    """Return reasoning efforts from Hermes Agent model metadata when known.
+    """Return reasoning efforts from Master AI agent model metadata when known.
 
     ``None`` means the metadata source is unavailable or has no answer, so the
     caller should continue to compatibility fallbacks. A concrete list (including
@@ -4695,7 +4695,7 @@ def _normalize_openai_family_model_id(model_id: str | None) -> str:
 def _legacy_openai_service_tier_overrides(model_id: str | None, provider: str | None) -> dict:
     """Compatibility fallback for standalone WebUI installs without hermes_cli.
 
-    Normal operation delegates to Hermes Agent model metadata.  This fallback
+    Normal operation delegates to Master AI agent model metadata.  This fallback
     preserves the old WebUI behavior when the agent package is unavailable,
     while still failing closed for codex model slugs and foreign provider IDs.
     """
@@ -4884,7 +4884,7 @@ def _apply_advanced_model_options(model_cfg: dict, advanced: dict | None) -> Non
 
 
 def set_hermes_default_model(model_id: str, provider: str | None = None, advanced: dict | None = None) -> dict:
-    """Persist the Hermes default model in config.yaml and reload runtime config."""
+    """Persist the Master AI default model in config.yaml and reload runtime config."""
     selected_model = str(model_id or "").strip()
     if not selected_model:
         raise ValueError("model is required")
@@ -5949,7 +5949,7 @@ _CREDENTIAL_POOL_CACHE: dict[tuple[str, str], tuple[float, "CredentialPool"]] = 
 def _credential_pool_profile_tag() -> str:
     """Active-profile identity for the credential-pool cache key.
 
-    The credential pool is per-Hermes-profile (it lives in that profile's
+    The credential pool is per-Master AI-profile (it lives in that profile's
     auth.json). Keying the process-global cache by provider id ALONE lets a
     pool loaded under profile A satisfy a lookup under profile B in the same
     server process — so a custom provider configured only in A would falsely
@@ -6155,7 +6155,7 @@ def _get_models_cache_path() -> Path:
 
 
 def _get_auth_store_path() -> Path:
-    """Return the auth.json path for the active Hermes profile."""
+    """Return the auth.json path for the active Master AI profile."""
     try:
         from api.profiles import get_active_hermes_home as _gah
 
@@ -6873,13 +6873,13 @@ def _get_label_for_model(model_id: str, existing_groups: list) -> str:
 
 
 def _read_live_provider_model_ids(provider_id: str) -> list[str]:
-    """Return live model IDs from Hermes CLI for a provider, or [] on failure.
+    """Return live model IDs from Master AI CLI for a provider, or [] on failure.
 
     WebUI's static ``_PROVIDER_MODELS`` table is only a fallback.  The agent CLI
     owns the provider registry and catalog-discovery logic, so ordinary picker
     groups should ask ``hermes_cli.models.provider_model_ids()`` first (#1240).
     Provider aliases are tried as a secondary lookup because WebUI keeps a few
-    display-facing IDs (for example ``google`` / ``x-ai``) that Hermes CLI may
+    display-facing IDs (for example ``google`` / ``x-ai``) that Master AI CLI may
     normalize internally.
     """
     pid = str(provider_id or "").strip()
@@ -6917,7 +6917,7 @@ def _read_live_provider_model_ids(provider_id: str) -> list[str]:
 
 
 def _models_from_live_provider_ids(provider_id: str, live_ids: list[str]) -> list[dict]:
-    """Convert Hermes CLI model ids into WebUI picker model entries."""
+    """Convert Master AI CLI model ids into WebUI picker model entries."""
     formatter = _format_ollama_label if provider_id in ("ollama", "ollama-cloud") else None
     models: list[dict] = []
     seen: set[str] = set()
@@ -8029,7 +8029,7 @@ def get_available_models(*, prefer_cache: bool = False, force_refresh: bool = Fa
                                 # Ship the friendly display name (e.g. "Ox Alpha")
                                 # from the local OpenRouter metadata cache instead
                                 # of the raw id, so the picker search matches what
-                                # users see in Hermes Desktop (#7228).
+                                # users see in Master AI Desktop (#7228).
                                 raw_models.append(
                                     {"id": mid, "label": _openrouter_model_display_name(mid)}
                                 )
@@ -8291,13 +8291,13 @@ def get_available_models(*, prefer_cache: bool = False, force_refresh: bool = Fa
 
                     # User-configured model allowlists are explicit local
                     # source-of-truth for custom/plugin providers, AND for most
-                    # built-in Hermes providers (e.g. providers.anthropic.models
+                    # built-in Master AI providers (e.g. providers.anthropic.models
                     # is a real picker allowlist — see #644). Copilot is the
                     # exception: it uses providers.copilot.models as a per-model
                     # settings map (reasoning_effort, limits, etc.), so treating
                     # that as an allowlist collapsed the Copilot picker to
                     # whichever model had local settings. Only Copilot skips the
-                    # config-models allowlist branch and asks Hermes CLI for the
+                    # config-models allowlist branch and asks Master AI CLI for the
                     # live catalog first (static _PROVIDER_MODELS is fallback only).
                     _uses_models_as_settings_map = (
                         pid == "copilot"
@@ -9975,7 +9975,7 @@ _SETTINGS_DEFAULTS = {
     "composer_control_order": [],  # user-defined composer footer control order; invalid/duplicate keys are ignored
     "language": "en",  # UI locale code; must match a key in static/i18n.js LOCALES
     "bot_name": os.getenv(
-        "HERMES_WEBUI_BOT_NAME", "Hermes"
+        "HERMES_WEBUI_BOT_NAME", "Master AI"
     ),  # display name for the assistant
     "sound_enabled": False,  # play notification sound when assistant finishes
     "rtl": False,  # right-to-left chat layout (chat messages + composer only)

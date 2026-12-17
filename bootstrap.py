@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot bootstrap launcher for Hermes Web UI."""
+"""One-shot bootstrap launcher for Master AI."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ def _walk_up_for_run_agent(start: Path) -> Path | None:
 def _agent_dir_from_hermes_cli() -> Path | None:
     """Resolve the agent install root by inspecting the `hermes` CLI launcher.
 
-    The Hermes Agent installer drops a `hermes` launcher in the user's PATH.
+    The Master AI agent installer drops a `hermes` launcher in the user's PATH.
     It comes in two shapes depending on installer version:
 
     1. A Python console-script whose shebang points at the agent's venv::
@@ -273,10 +273,10 @@ def _python_can_run_webui_and_agent(python_exe: str, agent_dir: Path | None = No
 
 
 def ensure_python_has_webui_deps(python_exe: str, agent_dir: Path | None = None) -> str:
-    """Return a Python executable that can run both WebUI and Hermes Agent.
+    """Return a Python executable that can run both WebUI and Master AI agent.
 
     The WebUI can be launched directly with its local .venv. That venv has the
-    WebUI dependencies (for example PyYAML), but may not have Hermes Agent on its
+    WebUI dependencies (for example PyYAML), but may not have Master AI agent on its
     import path. In that case the server starts healthy, then chat fails later
     with "AIAgent not available". Prefer the agent venv when it is usable, and
     validate the final interpreter before starting the server.
@@ -300,9 +300,9 @@ def ensure_python_has_webui_deps(python_exe: str, agent_dir: Path | None = None)
 
     if (os.getenv("HERMES_WEBUI_DISABLE_LOCAL_VENV") or "").strip().lower() in {"1", "true", "yes", "on"}:
         raise RuntimeError(
-            "Python environment cannot import both WebUI dependencies and Hermes Agent, "
+            "Python environment cannot import both WebUI dependencies and Master AI agent, "
             "and local .venv creation is disabled for this packaged launch. Set "
-            "HERMES_WEBUI_PYTHON to an interpreter with Hermes Agent dependencies."
+            "HERMES_WEBUI_PYTHON to an interpreter with Master AI agent dependencies."
         )
 
     venv_dir = REPO_ROOT / ".venv"
@@ -342,8 +342,8 @@ def ensure_python_has_webui_deps(python_exe: str, agent_dir: Path | None = None)
     if _python_can_run_webui_and_agent(str(venv_python), agent_dir):
         return str(venv_python)
     raise RuntimeError(
-        "Python environment cannot import both WebUI dependencies and Hermes Agent. "
-        "Set HERMES_WEBUI_PYTHON to the Hermes Agent venv Python or install the "
+        "Python environment cannot import both WebUI dependencies and Master AI agent. "
+        "Set HERMES_WEBUI_PYTHON to the Master AI agent venv Python or install the "
         "WebUI requirements into that environment."
     )
 
@@ -358,7 +358,7 @@ def install_hermes_agent() -> None:
             "Auto-install is not supported on native Windows. "
             "Install hermes-agent manually first."
         )
-    info(f"Hermes Agent not found. Attempting install via {INSTALLER_URL}")
+    info(f"Master AI agent not found. Attempting install via {INSTALLER_URL}")
     subprocess.run(
         ["/bin/bash", "-lc", f"curl -fsSL {INSTALLER_URL} | bash"], check=True
     )
@@ -465,7 +465,7 @@ def open_browser(url: str) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Bootstrap Hermes Web UI onboarding.")
+    parser = argparse.ArgumentParser(description="Bootstrap Master AI onboarding.")
     parser.add_argument("port", nargs="?", type=int, default=DEFAULT_PORT)
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument(
@@ -476,7 +476,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--skip-agent-install",
         action="store_true",
-        help="Fail instead of attempting the official Hermes installer.",
+        help="Fail instead of attempting the official Master AI installer.",
     )
     parser.add_argument(
         "--foreground",
@@ -565,7 +565,7 @@ def main() -> int:
     if not agent_dir and not hermes_command_exists():
         if args.skip_agent_install:
             raise RuntimeError(
-                "Hermes Agent was not found and auto-install was disabled."
+                "Master AI agent was not found and auto-install was disabled."
             )
         install_hermes_agent()
         agent_dir = discover_agent_dir()
@@ -597,7 +597,7 @@ def main() -> int:
     foreground_reason = "--foreground" if args.foreground else _detect_supervisor()
     if foreground_reason:
         info(
-            f"Starting Hermes Web UI on {scheme}://{args.host}:{args.port} "
+            f"Starting Master AI on {scheme}://{args.host}:{args.port} "
             f"(foreground mode: {foreground_reason})"
         )
         try:
@@ -664,7 +664,7 @@ def main() -> int:
     # /health, then return. Suitable for an interactive `bash start.sh` run.
     log_path = state_dir / f"bootstrap-{args.port}.log"
 
-    info(f"Starting Hermes Web UI on {scheme}://{args.host}:{args.port}")
+    info(f"Starting Master AI on {scheme}://{args.host}:{args.port}")
     with log_path.open("ab") as log_file:
         proc = subprocess.Popen(
             [python_exe, server_path],
