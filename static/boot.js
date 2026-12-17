@@ -3280,6 +3280,16 @@ function _mirrorSpeechSettingsFromServer(s){
 window._mirrorSpeechSettingsFromServer=_mirrorSpeechSettingsFromServer;
 
 (async()=>{
+  // Tahuti run card deep link: /?panel=common-ai opens that panel after boot.
+  // Validated before use; switchPanel is the same call the rail tabs make.
+  try{
+    const _wantPanel=new URLSearchParams(location.search).get('panel');
+    if(_wantPanel&&/^[a-z][a-z0-9-]{0,31}$/.test(_wantPanel)&&_wantPanel!=='chat'){
+      window.setTimeout(function(){
+        if(typeof switchPanel==='function') switchPanel(_wantPanel,{fromRailClick:true});
+      },1500);
+    }
+  }catch(_e){}
   // Load send key preference
   let _bootSettings={};
   const prefillIntent=(typeof _composerPrefillIntentFromLocation==='function')?_composerPrefillIntentFromLocation():null;
