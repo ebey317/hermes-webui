@@ -19611,6 +19611,7 @@ function postProcessRenderedMessages(container) {
   loadExcalidrawInline(container);
   loadPdfInline(container);
   loadHtmlInline(container);
+  renderDesignPreviews(container);
   renderDeckStrips(container);
   renderMermaidBlocks(container);
   renderKatexBlocks(container);
@@ -20280,6 +20281,120 @@ function loadHtmlInline(container){
   });
 }
 
+// Fenced HTML/SVG design preview: sandboxed iframe with export buttons.
+// Extends the html-preview-wrap renderer pattern (same wrap/header/iframe
+// classes) but the source is fenced block text, not a fetched media file.
+function designPreviewSandbox(){ return "allow-scripts"; }
+function designPreviewKind(lang, code){
+  var l = String(lang || "").toLowerCase();
+  var t = String(code || "");
+  if(l === "svg") return "svg";
+  if(l === "html" || l === "htm") return "html";
+  if(t.indexOf("<svg") >= 0 && t.indexOf("</svg>") >= 0) return "svg";
+  if(t.indexOf("<!doctype html") >= 0 || t.indexOf("<html") >= 0 || t.indexOf("<div") >= 0) return "html";
+  return null;
+}
+function designPreviewFilename(kind, idx){
+  var n = (Number(idx) || 0) + 1;
+  if(kind === "svg") return "design-" + n + ".svg";
+  return "design-" + n + ".html";
+}
+function designDownloadSource(filename, text, mime){
+  var blob = new Blob([text], {type: mime || "text/html"});
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ try{ URL.revokeObjectURL(url); }catch(e){} try{ a.remove(); }catch(e){} }, 1000);
+}
+function designExportPngFromSvg(svgText, filename){
+  var svgBlob = new Blob([svgText], {type: "image/svg+xml;charset=utf-8"});
+  var url = URL.createObjectURL(svgBlob);
+  var img = new Image();
+  img.onload = function(){
+    try{
+      var canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth || 800;
+      canvas.height = img.naturalHeight || 600;
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      canvas.toBlob(function(b){
+        try{ URL.revokeObjectURL(url); }catch(e){}
+        if(!b) return;
+        var pngUrl = URL.createObjectURL(b);
+        var a = document.createElement("a");
+        a.href = pngUrl;
+        a.download = String(filename).replace(/\.svg$/, ".png");
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function(){ try{ URL.revokeObjectURL(pngUrl); }catch(e){} try{ a.remove(); }catch(e){} }, 1000);
+      }, "image/png");
+    }catch(e){ try{ URL.revokeObjectURL(url); }catch(x){} }
+  };
+  img.onerror = function(){ try{ URL.revokeObjectURL(url); }catch(e){} };
+  img.src = url;
+}
+function renderDesignPreviews(container){
+  var root = container || document;
+  if(!root.querySelectorAll) return;
+  var blocks = root.querySelectorAll("pre code.language-html, pre code.language-svg, pre code.language-htm");
+  if(!blocks.length) return;
+  var counter = 0;
+  Array.prototype.forEach.call(blocks, function(codeEl){
+    var pre = codeEl.parentElement;
+    if(!pre || pre.tagName !== "PRE") return;
+    if(pre.dataset && pre.dataset.designPreviewDone) return;
+    var cls = codeEl.className || "";
+    var mm = cls.match(/language-([a-z0-9+-]+)/i);
+    var lang = mm ? mm[1] : "";
+    var source = codeEl.textContent || "";
+    if(!source || source.length > 262144) return;
+    var kind = designPreviewKind(lang, source);
+    if(!kind) return;
+    if(pre.dataset) pre.dataset.designPreviewDone = "1";
+    counter += 1;
+    var fname = designPreviewFilename(kind, counter - 1);
+    var wrap = document.createElement("div");
+    wrap.className = "html-preview-wrap design-preview";
+    var header = document.createElement("div");
+    header.className = "html-preview-header";
+    var label = document.createElement("span");
+    label.textContent = (kind === "svg") ? "SVG preview (sandboxed)" : "HTML preview (sandboxed)";
+    header.appendChild(label);
+    var btns = document.createElement("span");
+    btns.style.cssText = "display:flex;gap:8px;align-items:center;";
+    var pngBtn = document.createElement("button");
+    pngBtn.className = "design-export-png";
+    pngBtn.type = "button";
+    pngBtn.textContent = "Export PNG";
+    if(kind === "svg"){
+      pngBtn.title = "Render this SVG to a PNG download.";
+      (function(src, fn){ pngBtn.onclick = function(e){ e.stopPropagation(); designExportPngFromSvg(src, fn); }; })(source, fname);
+    } else {
+      pngBtn.title = "PNG export is not possible without allow-same-origin; downloads the .html source instead.";
+      (function(src, fn){ pngBtn.onclick = function(e){ e.stopPropagation(); designDownloadSource(fn, src, "text/html"); }; })(source, fname);
+    }
+    btns.appendChild(pngBtn);
+    var saveBtn = document.createElement("button");
+    saveBtn.className = "design-save-file";
+    saveBtn.type = "button";
+    saveBtn.textContent = "Save file";
+    saveBtn.title = "Download this design as a file.";
+    (function(src, fn, kd){ saveBtn.onclick = function(e){ e.stopPropagation(); designDownloadSource(fn, src, kd === "svg" ? "image/svg+xml" : "text/html"); }; })(source, fname, kind);
+    btns.appendChild(saveBtn);
+    header.appendChild(btns);
+    wrap.appendChild(header);
+    var frame = document.createElement("iframe");
+    frame.className = "html-preview-iframe";
+    frame.setAttribute("sandbox", designPreviewSandbox());
+    frame.setAttribute("loading", "lazy");
+    frame.srcdoc = source;
+    wrap.appendChild(frame);
+    pre.parentNode.insertBefore(wrap, pre.nextSibling);
+  });
+}
 function renderMermaidBlocks(container){
   const root=container||document;
   const blocks=root.querySelectorAll('.mermaid-block:not([data-rendered])');
