@@ -20,6 +20,12 @@ from typing import Any
 SENSEI_CHAT_DIR_ENV = "MASTER_AI_CHAT_DIR"
 SENSEI_CHAT_PREFIX = "sensei-chat-"
 CHAT_FILE_RE = re.compile(r"^[0-9]{1,20}$")
+# Any chat file name that is safe to open: letters, digits, _ . - and no "..".
+# (Automated Pupil runs write names like pupil_e2e-smoke-1797.chat.)
+SAFE_STEM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+# Chats written by test harnesses, not by Lijah: kept readable but out of the list.
+AUTOMATED_STEM_RE = re.compile(r"^pupil_(e2e|plan-block|ev2)")
+_API_REQUEST_RE = re.compile(r"^\[API REQUEST\]\s*source:\s*([A-Za-z0-9_-]+)")
 _LINE_RE = re.compile(
     r"^\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}(?::\d{2})? [AP]M)\] (You|AI):[ \t]?(.*)$",
     re.MULTILINE,
@@ -114,6 +120,12 @@ def _title_from_messages(messages: list[dict[str, Any]]) -> str:
             continue
         text = re.sub(r"\s+", " ", str(message.get("content") or "")).strip()
         if text:
+            api = _API_REQUEST_RE.match(text)
+            if api:
+                # The real ask follows a [USER PROMPT] marker, before any task list.
+                _, marker, ask = text.partition("[USER PROMPT]")
+                ask = re.split(r"\s*\[Current task list", ask)[0].strip() if marker else ""
+                return ask[:_TITLE_LIMIT] if ask else f"Agent task ({api.group(1)})"
             return text[:_TITLE_LIMIT]
     return "Sensei chat"
 
@@ -159,7 +171,11 @@ def list_sensei_chat_sessions() -> list[dict[str, Any]]:
     """
     global _LIST_CACHE
     try:
-        files = [(path, path.stat()) for path in chat_dir().glob("*.chat")]
+        files = [
+            (path, path.stat())
+            for path in chat_dir().glob("*.chat")
+            if not AUTOMATED_STEM_RE.match(path.stem)
+        ]
     except OSError:
         return []
     files.sort(key=lambda item: item[1].st_mtime, reverse=True)
@@ -187,7 +203,7 @@ def _session_path(session_id: str) -> Path | None:
     if not session_id.startswith(SENSEI_CHAT_PREFIX):
         return None
     stem = session_id[len(SENSEI_CHAT_PREFIX):]
-    if not CHAT_FILE_RE.fullmatch(stem):
+    if not SAFE_STEM_RE.fullmatch(stem) or ".." in stem:
         return None
     base = chat_dir().resolve()
     path = (base / f"{stem}.chat").resolve()

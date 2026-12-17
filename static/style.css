@@ -7401,3 +7401,11 @@ html.common-ai-off [data-panel="common-ai"]{display:none !important}
 .mode-pill.active{background:var(--accent,#d4a72c);color:#10100a}
 /* Sensei has no profiles: hide the leftover "default" chip */
 html.backend-sensei #profileChipWrap{display:none !important}
+
+.mode-model{display:none;margin-left:auto;align-self:center;padding:0 10px;color:var(--muted,#9a8a5a);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+/* Narrow screens: pills get their own full row, with the model name beside them */
+.composer-footer.cf-icons .composer-left,.composer-footer.cf-burger .composer-left{flex-wrap:wrap}
+.composer-footer.cf-icons .mode-pills,.composer-footer.cf-burger .mode-pills{order:-1;flex:1 0 100%;margin:0 0 6px;border:0;background:transparent;padding:0;gap:6px}
+.composer-footer.cf-icons .mode-pill,.composer-footer.cf-burger .mode-pill{border:1px solid var(--border,#2a2a1f);padding:8px 14px}
+.composer-footer.cf-icons .mode-model,.composer-footer.cf-burger .mode-model{display:inline-block}
+@media (max-width:640px){.composer-left{flex-wrap:wrap}.mode-pills{order:-1;flex:1 0 100%;margin:0 0 6px;border:0;background:transparent;padding:0;gap:6px}.mode-pill{border:1px solid var(--border,#2a2a1f);padding:8px 14px}.mode-model{display:inline-block}}

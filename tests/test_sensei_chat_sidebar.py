@@ -183,3 +183,41 @@ def test_chat_dir_ignores_a_private_HOME_and_uses_the_real_home(monkeypatch, tmp
     expected = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".master_ai_chats"
     assert sensei_chat.chat_dir() == expected
     assert tmp_path not in sensei_chat.chat_dir().parents
+
+
+def test_automated_test_chats_are_hidden_from_the_list_but_still_open(tmp_path, monkeypatch):
+    monkeypatch.setenv(sensei_chat.SENSEI_CHAT_DIR_ENV, str(tmp_path))
+    real = tmp_path / "1796600000.chat"
+    robot = tmp_path / "pupil_e2e-smoke-1796600001.chat"
+    _write_chat(real, _transcript(real.stem, "Real question", "Real answer"))
+    _write_chat(robot, _transcript("1796600001", "robot ping", "pong"))
+    rows = sensei_chat.list_sensei_chat_sessions()
+    assert [r["title"] for r in rows] == ["Real question"]
+    opened = sensei_chat.read_sensei_chat_session("sensei-chat-pupil_e2e-smoke-1796600001")
+    assert opened is not None and opened["messages"][0]["content"] == "robot ping"
+
+
+def test_agent_api_requests_get_a_readable_title(tmp_path, monkeypatch):
+    monkeypatch.setenv(sensei_chat.SENSEI_CHAT_DIR_ENV, str(tmp_path))
+    f = tmp_path / "1796600000.chat"
+    _write_chat(f, _transcript(f.stem, "[API REQUEST] source: chrome_extension Branch B: you have BOTH lanes", "ok"))
+    assert sensei_chat.list_sensei_chat_sessions()[0]["title"] == "Agent task (chrome_extension)"
+
+
+@pytest.mark.parametrize("sid", [
+    "sensei-chat-../../etc/passwd",
+    "sensei-chat-a/b",
+    "sensei-chat-..x",
+    "sensei-chat-",
+])
+def test_unsafe_chat_ids_never_open(sid, tmp_path, monkeypatch):
+    monkeypatch.setenv(sensei_chat.SENSEI_CHAT_DIR_ENV, str(tmp_path))
+    assert sensei_chat.read_sensei_chat_session(sid) is None
+
+
+def test_api_request_title_is_the_real_ask_when_present(tmp_path, monkeypatch):
+    monkeypatch.setenv(sensei_chat.SENSEI_CHAT_DIR_ENV, str(tmp_path))
+    f = tmp_path / "1796600000.chat"
+    body = "[API REQUEST] source: pupil lots of rules [USER PROMPT] what about my google skill? [Current task list - 5/5 done]"
+    _write_chat(f, _transcript(f.stem, body, "ok"))
+    assert sensei_chat.list_sensei_chat_sessions()[0]["title"] == "what about my google skill?"

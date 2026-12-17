@@ -110,10 +110,18 @@
       b.addEventListener('click', function () { pick(m); });
       wrap.appendChild(b);
     });
+    var mdl = document.createElement('span');
+    mdl.id = 'modeModel';
+    mdl.className = 'mode-model';
+    var src = document.getElementById('composerModelLabel');
+    function syncModel() { mdl.textContent = (src && src.textContent) || ''; }
+    syncModel();
+    if (src && window.MutationObserver) new MutationObserver(syncModel).observe(src, { childList: true, characterData: true, subtree: true });
+    wrap.appendChild(mdl);
     var div = host.querySelector('.composer-divider');
     host.insertBefore(wrap, div ? div.nextSibling : host.firstChild);
     function paint(mode) {
-      Array.prototype.forEach.call(wrap.children, function (b) {
+      Array.prototype.forEach.call(wrap.querySelectorAll('.mode-pill'), function (b) {
         var on = b.dataset.mode === mode;
         b.classList.toggle('active', on);
         b.setAttribute('aria-checked', on ? 'true' : 'false');
