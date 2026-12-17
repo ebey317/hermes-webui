@@ -381,13 +381,20 @@ function _syncMobileSidebarPanelFromMainView(){
   }
   const panel=_panelFromCurrentMainView();
   if(!panel)return _currentPanel||'chat';
-  const panelEl=$('panel'+panel.charAt(0).toUpperCase()+panel.slice(1));
+  const panelEl=$(_panelId(panel));
   if(!panelEl)return _currentPanel||'chat';
   _currentPanel=panel;
   document.querySelectorAll('[data-panel]').forEach(t=>t.classList.toggle('active',t.dataset.panel===panel));
   document.querySelectorAll('.panel-view').forEach(p=>p.classList.remove('active'));
   panelEl.classList.add('active');
   return panel;
+}
+
+// Panel ids are UpperCamelCase (panelCommonAi); data-panel keys may be
+// kebab-case (common-ai). One derivation for both panel-selection paths.
+function _panelId(name) {
+  const key = String(name || '').replace(/-([a-z])/g, (_m, ch) => ch.toUpperCase());
+  return 'panel' + key.charAt(0).toUpperCase() + key.slice(1);
 }
 
 async function switchPanel(name, opts = {}) {
@@ -439,7 +446,7 @@ async function switchPanel(name, opts = {}) {
   if (typeof _syncSidebarAria === 'function') _syncSidebarAria();
   // Update panel views
   document.querySelectorAll('.panel-view').forEach(p => p.classList.remove('active'));
-  const panelEl = $('panel' + nextPanel.charAt(0).toUpperCase() + nextPanel.slice(1));
+  const panelEl = $(_panelId(nextPanel));
   if (panelEl) panelEl.classList.add('active');
   // Update main content view. Each entry in MAIN_VIEW_PANELS gets a matching
   // showing-<name> class on <main>; no class means chat (the default).

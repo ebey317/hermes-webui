@@ -62,6 +62,25 @@ def test_phone_layout_and_touch_targets():
 
 
 @requires_node
+def test_every_data_panel_key_resolves_to_a_real_panel_id():
+    """Run the real _panelId() derivation from panels.js against index.html."""
+    source = (ROOT / "static/panels.js").read_text(encoding="utf-8")
+    match = re.search(r"function _panelId\(name\) \{[\s\S]*?\n\}", source)
+    assert match, "_panelId() must be the single panel-id derivation"
+    fn = match.group(0)
+    assert source.count("$(_panelId(") >= 2, "both panel-selection paths must use it"
+    names = sorted({v for v in re.findall(r'data-panel="([^"]+)"', INDEX)
+                    if v and "+" not in v and "'" not in v})
+    assert "common-ai" in names
+    for name in names:
+        done = subprocess.run([NODE, "-e", fn + "; console.log(_panelId(process.argv[1]))", name],
+                              capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr[:300]
+        panel_id = done.stdout.strip()
+        assert f'id="{panel_id}"' in INDEX, f"{name} -> {panel_id} has no matching element"
+
+
+@requires_node
 def test_common_ai_script_parses():
     script = ROOT / "static/common_ai.js"
     done = subprocess.run([NODE, "--check", str(script)], capture_output=True, text=True)
