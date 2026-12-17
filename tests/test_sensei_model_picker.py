@@ -76,3 +76,24 @@ def test_sensei_reply_is_saved_into_the_chat(tmp_path, monkeypatch):
     roles = [(m["role"], m["content"]) for m in saved.messages]
     assert roles == [("user", "hello there"), ("assistant", "Hi back!")]
     assert saved.active_stream_id is None and saved.pending_user_message is None
+
+
+def test_done_event_carries_the_finished_chat(tmp_path):
+    """The page swaps its chat for done.session. An id-only payload emptied the
+    chat and showed the welcome screen after every reply."""
+    from api import models
+
+    s = models.new_session(workspace=str(tmp_path))
+    s.pending_user_message = "hello"
+    s.active_stream_id = "st"
+    s.pending_started_at = 1700000000
+    s.save()
+    events = []
+    adapter = sa.SenseiChatAdapter()
+    adapter._replies = ["Hi back!"]
+    translator = sa.SenseiEventTranslator(lambda e, d: None)
+    adapter._finish(s.session_id, "st", translator, {"done": True}, lambda e, d: events.append((e, d)), None)
+    done = dict(events)["done"]
+    msgs = [(m["role"], m["content"]) for m in done["session"]["messages"]]
+    assert msgs == [("user", "hello"), ("assistant", "Hi back!")]
+    assert [e for e, _ in events] == ["done", "stream_end"]

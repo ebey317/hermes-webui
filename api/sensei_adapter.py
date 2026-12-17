@@ -1027,8 +1027,29 @@ class SenseiChatAdapter:
         emit,
         terminal_note: str | None,
     ) -> None:
+        session_payload: dict = {"session_id": session_id}
+        try:
+            # The page replaces its chat with done.session; the normal agent
+            # path sends the full finished chat. Sending only the id made the
+            # page empty itself and show the welcome screen after every reply
+            # (2026-12-17) until a manual refresh.
+            from api.helpers import redact_session_data
+            from api.models import get_session
+            from api.streaming import _session_payload_with_full_messages
+
+            persist_sensei_turn(
+                session_id, "\n\n".join(r for r in self._replies if r)
+            )
+            session_payload = redact_session_data(
+                _session_payload_with_full_messages(
+                    get_session(session_id), tool_calls=[]
+                )
+            )
+        except Exception:
+            logger.exception("sensei adapter: could not build done session payload")
         done_payload: dict = {
-            "session": {"session_id": session_id},
+            "session": session_payload,
+            "usage": {},
             "stream_id": stream_id,
             "status": "completed",
             "sensei_route": translator.route or result.get("route"),
@@ -1077,6 +1098,14 @@ def persist_sensei_turn(session_id: str, reply: str) -> bool:
     from api.streaming import _materialize_pending_user_turn_before_error
 
     s = get_session(session_id)
+    if (
+        reply
+        and s.messages
+        and s.messages[-1].get("role") == "assistant"
+        and s.messages[-1].get("content") == reply
+        and not s.pending_user_message
+    ):
+        return True  # already saved by an earlier call for this turn
     _materialize_pending_user_turn_before_error(s)
     s.active_stream_id = None
     s.pending_user_message = None
