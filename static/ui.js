@@ -19611,9 +19611,96 @@ function postProcessRenderedMessages(container) {
   loadExcalidrawInline(container);
   loadPdfInline(container);
   loadHtmlInline(container);
+  renderDeckStrips(container);
   renderMermaidBlocks(container);
   renderKatexBlocks(container);
   initTreeViews(container);
+}
+
+// Deck strip preview (deck_builder) ported from pupil.html:1658-1694.
+// Shows slide thumbnails from /deck-preview plus slide count and .pptx download link.
+// Builds DOM nodes with textContent, never innerHTML with deck text.
+function deckFromResultText(text) {
+  var m = String(text || "").match(/\{\"ok\": ?true, ?\"pptx\":[^\n]*\}/);
+  if (!m) return null;
+  try {
+    var d = JSON.parse(m[0]);
+    return d.pptx && Array.isArray(d.previews) ? d : null;
+  } catch (e) { return null; }
+}
+function deckStripUrls(deck) {
+  return (deck.previews || []).map(function(_, i) {
+    return "/deck-preview?path=" + encodeURIComponent(deck.pptx) + "&n=" + (i + 1);
+  });
+}
+function deckDownloadUrl(deck) {
+  return "api/media?path=" + encodeURIComponent(deck.pptx) + "&download=1";
+}
+function renderDeckStrips(container) {
+  var root = container || document;
+  if (!root.querySelectorAll) return;
+  var scopes = root.querySelectorAll(".assistant-turn, .msg-row, .tool-card-result, .assistant-segment");
+  if (!scopes.length) {
+    if (root.classList && root.classList.contains("deck-preview")) return;
+    scopes = [root];
+  }
+  Array.prototype.forEach.call(scopes, function(scope) {
+    if (scope.dataset && scope.dataset.deckStripDone) return;
+    var text = scope.textContent || "";
+    if (text.indexOf('"pptx"') < 0) return;
+    var deck = deckFromResultText(text);
+    if (!deck) return;
+    if (scope.querySelector && scope.querySelector(":scope > .deck-preview")) {
+      if (scope.dataset) scope.dataset.deckStripDone = "1";
+      return;
+    }
+    var fname = String(deck.pptx).split("/").pop() || String(deck.pptx);
+    var slideCount = deck.slides || (deck.previews || []).length;
+    var wrap = document.createElement("div");
+    wrap.className = "deck-preview";
+    wrap.style.cssText = "border:1px solid var(--border,#2a2f3a);border-radius:12px;padding:10px 12px;margin-top:8px;";
+    var head = document.createElement("div");
+    head.className = "deck-head";
+    head.style.cssText = "font-size:13px;font-weight:600;margin-bottom:8px;";
+    head.textContent = fname + " \u00b7 " + slideCount + " slides";
+    head.title = deck.pptx;
+    wrap.appendChild(head);
+    var dl = document.createElement("a");
+    dl.className = "deck-download-link";
+    dl.href = deckDownloadUrl(deck);
+    dl.setAttribute("download", fname);
+    dl.rel = "noopener";
+    dl.style.cssText = "font-size:12px;display:inline-block;margin-bottom:8px;";
+    dl.textContent = "Download " + fname;
+    wrap.appendChild(dl);
+    var strip = document.createElement("div");
+    strip.className = "deck-strip";
+    strip.style.cssText = "display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;";
+    deckStripUrls(deck).forEach(function(url, i) {
+      var a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.style.cssText = "flex:0 0 auto;border-radius:8px;overflow:hidden;";
+      var img = document.createElement("img");
+      img.src = url;
+      img.alt = "Slide " + (i + 1);
+      img.loading = "lazy";
+      img.style.cssText = "display:block;width:240px;aspect-ratio:16/9;object-fit:cover;background:#0b0f17;";
+      a.appendChild(img);
+      strip.appendChild(a);
+    });
+    if (!(deck.previews || []).length) {
+      var none = document.createElement("div");
+      none.className = "deck-none";
+      none.style.cssText = "font-size:12px;opacity:.7;";
+      none.textContent = "Deck saved. Previews need LibreOffice.";
+      strip.appendChild(none);
+    }
+    wrap.appendChild(strip);
+    scope.appendChild(wrap);
+    if (scope.dataset) scope.dataset.deckStripDone = "1";
+  });
 }
 
 function highlightCode(container) {
