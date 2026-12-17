@@ -23263,7 +23263,17 @@ def _start_chat_stream_for_session(
     if goal_related:
         STREAM_GOAL_RELATED[stream_id] = True
     diag.stage("worker_thread_start") if diag else None
-    worker_target = _run_gateway_chat_streaming if backend_is_gateway else _run_agent_streaming
+    # Sensei backend (MASTER_AI_CHAT_BACKEND=sensei): the adapter worker
+    # replaces _run_agent_streaming for this turn only. Default path below is
+    # untouched when the flag is absent.
+    from api.sensei_adapter import (
+        run_sensei_streaming as _run_sensei_streaming,
+        sensei_backend_enabled as _sensei_backend_enabled,
+    )
+    if not backend_is_gateway and _sensei_backend_enabled():
+        worker_target = _run_sensei_streaming
+    else:
+        worker_target = _run_gateway_chat_streaming if backend_is_gateway else _run_agent_streaming
     worker_kwargs = {"model_provider": model_provider, "goal_related": goal_related}
     if moa_config and not backend_is_gateway:
         worker_kwargs["moa_config"] = moa_config

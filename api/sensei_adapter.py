@@ -1,0 +1,985 @@
+"""Sensei chat backend for the forked WebUI (Master AI app).
+
+Activated ONLY when ``MASTER_AI_CHAT_BACKEND=sensei``. Default behaviour is
+unchanged (the Hermes agent worker still handles the turn).
+
+Role: replace the single seam where a chat turn reaches the agent. The
+adapter POSTs the user message to Sensei's ``POST /agui/run`` SSE endpoint,
+translates Sensei events into the fork's own ``STREAMS[stream_id]`` channel,
+and parks for approval decisions through the fork's EXISTING
+``/api/approval/respond`` path, continuing approved turns with Sensei's
+``POST /chat/continue`` (blocking JSON, ``parent_turn_id`` + ``action_results``
+of ``{action_id, verdict, result, final_state, action}``). The current
+``stt_server.py`` ``/agui/run`` implementation omits ``api_handle.turn_id`` from
+``RUN_FINISHED``; until Sensei adds that field, approved turns fail closed with
+an explicit ``no_turn_id`` error rather than guessing from ``RUN_STARTED.runId``.
+
+Hard rules (from the Sensei cross-check of stt_server.py):
+- NEVER execute an action locally. The adapter is display + confirm only.
+- Actions the server already ran (``executed: True`` / ``observed_text`` /
+  ``status: success|failure|blocked``) are display-only tool cards.
+- Only ``status == waiting_for_approval`` / ``requires_confirm`` /
+  ``requires_confirmation`` actions (and ``CUSTOM{blocked: True}``) raise an
+  approval card, via the real pending-approval store so polling, SSE and the
+  respond endpoint all work unmodified.
+- Session writeback of the assistant reply is intentionally NOT done here
+  (open item); the pending user message is already persisted by
+  ``_prepare_chat_start_session_for_stream`` before the worker starts.
+"""
+
+import json
+import logging
+import os
+import socket
+import threading
+import urllib.error
+import urllib.request
+import uuid
+
+logger = logging.getLogger(__name__)
+
+BACKEND_ENV_VAR = "MASTER_AI_CHAT_BACKEND"
+BACKEND_SENSEI_VALUE = "sensei"
+SENSEI_URL_ENV_VAR = "MASTER_AI_SENSEI_URL"
+SENSEI_TOKEN_ENV_VAR = "MASTER_AI_SENSEI_TOKEN"
+DEFAULT_SENSEI_BASE_URL = "http://127.0.0.1:8080"
+
+# The fork's own source label, so Sensei includes server-executed result rows
+# in actions[] (stt_server.py: captured_actions = _server_results +
+# _browser_only for source == "pupil"). No local execution either way.
+SENSEI_SOURCE = "pupil"
+
+# Hard cap on continuation rounds (first /agui/run + /chat/continue loops).
+MAX_ROUNDS = 5
+
+# How often the approval wait loop re-checks the stream cancel flag.
+APPROVAL_POLL_SECONDS = 0.5
+
+_APPROVAL_CHOICES = ("once", "session", "always", "deny")
+
+
+def sensei_backend_enabled() -> bool:
+    """True only when the operator opted in via MASTER_AI_CHAT_BACKEND=sensei."""
+    return os.environ.get(BACKEND_ENV_VAR, "").strip().lower() == BACKEND_SENSEI_VALUE
+
+
+def _sensei_base_url() -> str:
+    return (
+        os.environ.get(SENSEI_URL_ENV_VAR, "").strip() or DEFAULT_SENSEI_BASE_URL
+    ).rstrip("/")
+
+
+def _sensei_token() -> str:
+    # Env only. Never read a token file here (key material stays out of code).
+    return os.environ.get(SENSEI_TOKEN_ENV_VAR, "").strip()
+
+
+# ── Decision recording ────────────────────────────────────────────────────
+# /api/approval/respond resolves the pending entry but the choice ("once" vs
+# "deny") is only echoed back to the browser, never stored. The adapter must
+# learn the choice to continue or stop the Sensei turn, so it installs a thin
+# recording wrapper around the REAL api.routes._resolve_approval_legacy (called
+# by _handle_approval_respond on the default path). The wrapper delegates
+# everything and only records choices for approval_ids the adapter registered.
+_DECISIONS: dict = {}
+_DECISION_EVENTS: dict = {}
+_DECISIONS_LOCK = threading.Lock()
+_RECORDER_INSTALLED = False
+_RECORDER_LOCK = threading.Lock()
+
+
+def _decision_key(session_id: str, approval_id: str) -> tuple[str, str]:
+    return (str(session_id or ""), str(approval_id or ""))
+
+
+def register_approval_waiter(session_id: str, approval_id: str) -> threading.Event:
+    """Create (or reuse) the event the adapter waits on for one approval."""
+    key = _decision_key(session_id, approval_id)
+    with _DECISIONS_LOCK:
+        evt = _DECISION_EVENTS.get(key)
+        if evt is None:
+            evt = threading.Event()
+            _DECISION_EVENTS[key] = evt
+        return evt
+
+
+def take_decision(session_id: str, approval_id: str) -> str | None:
+    """Return and forget the recorded choice for one approval, if any."""
+    key = _decision_key(session_id, approval_id)
+    with _DECISIONS_LOCK:
+        choice = _DECISIONS.pop(key, None)
+        _DECISION_EVENTS.pop(key, None)
+        return choice
+
+
+def install_decision_recorder() -> None:
+    """Wrap api.routes._resolve_approval_legacy once; delegates to the real one."""
+    global _RECORDER_INSTALLED
+    with _RECORDER_LOCK:
+        if _RECORDER_INSTALLED:
+            return
+        import api.routes as _routes
+
+        _real = _routes._resolve_approval_legacy
+
+        def _recording(
+            sid: str, approval_id: str, choice: str, run_id: str = ""
+        ) -> bool:
+            ok = _real(sid, approval_id, choice, run_id)
+            if ok and choice in _APPROVAL_CHOICES and approval_id:
+                key = _decision_key(sid, approval_id)
+                with _DECISIONS_LOCK:
+                    # Only record approvals the adapter is actually waiting on;
+                    # never absorb unrelated Hermes-agent approvals.
+                    if key in _DECISION_EVENTS:
+                        _DECISIONS[key] = choice
+                        _DECISION_EVENTS[key].set()
+            return ok
+
+        _routes._resolve_approval_legacy = _recording  # type: ignore[assignment]
+        _RECORDER_INSTALLED = True
+
+
+def uninstall_decision_recorder() -> None:
+    """Restore the original resolver (tests only)."""
+    global _RECORDER_INSTALLED
+    with _RECORDER_LOCK:
+        if not _RECORDER_INSTALLED:
+            return
+        import api.routes as _routes
+
+        _real = getattr(_routes._resolve_approval_legacy, "__wrapped__", None)
+        _wrapped = _routes._resolve_approval_legacy
+        # The wrapper closes over _real; unwrap via closure.
+        cells = getattr(_wrapped, "__closure__", None) or ()
+        for cell in cells:
+            try:
+                candidate = cell.cell_contents
+            except ValueError:
+                continue
+            if (
+                callable(candidate)
+                and getattr(candidate, "__name__", "") == "_resolve_approval_legacy"
+            ):
+                _routes._resolve_approval_legacy = candidate
+                break
+        else:
+            if _real is not None:
+                _routes._resolve_approval_legacy = _real
+        _RECORDER_INSTALLED = False
+    with _DECISIONS_LOCK:
+        _DECISIONS.clear()
+        _DECISION_EVENTS.clear()
+
+
+# ── Minimal SSE reader (stdlib only) ──────────────────────────────────────
+def iter_sse_frames(resp, cancel_check=None):
+    """Yield (event, data_text) frames from a blocking SSE response.
+
+    Stops at EOF. Raises the underlying socket/HTTP error to the caller.
+    cancel_check, when given, is called after each socket timeout so the
+    caller can abort a parked read.
+    """
+    event = None
+    data_lines: list[str] = []
+    while True:
+        try:
+            raw = resp.readline()
+        except (socket.timeout, TimeoutError):
+            if cancel_check is not None:
+                cancel_check()
+            continue
+        if raw in (b"", ""):
+            break  # EOF: server closed the stream
+        try:
+            line = raw.decode("utf-8", "replace")
+        except Exception:
+            continue
+        line = line.rstrip("\r\n")
+        if line == "":
+            if event is not None or data_lines:
+                yield (event or "message", "\n".join(data_lines))
+            event, data_lines = None, []
+        elif line.startswith(":"):
+            continue  # heartbeat comment
+        elif line.startswith("event:"):
+            event = line[6:].strip()
+        elif line.startswith("data:"):
+            data_lines.append(line[5:].lstrip())
+        # id:/retry: lines are ignored (no resume on this one-shot stream)
+
+
+def _json_or_text(text: str):
+    try:
+        return json.loads(text) if text.strip() else {}
+    except Exception:
+        return {"_raw": text}
+
+
+# ── Event translator (pure mapping; writes through a put callable) ───────
+class SenseiEventTranslator:
+    """Translate one Sensei /agui/run stream into fork channel events.
+
+    put(event, data) is ``channel.put_nowait`` bound by the caller.
+    Returns structured per-round state for the approval phase.
+    """
+
+    def __init__(self, put):
+        self._put = put
+        self.run_id: str | None = None
+        self.reply_text = ""
+        # Full action dicts streamed via TOOL_CALL_ARGS (args IS the Sensei
+        # action: kind/target/status/requires_confirm/id/...). This is the
+        # authoritative per-action metadata — TOOL_CALL_START/RESULT carry
+        # only ids. RUN_FINISHED extras override when present (tests).
+        self.collected: list[dict] = []
+        self.args_by_id: dict[str, dict] = {}
+        self._seen_arg_ids: set[str] = set()
+        # id() of action dicts already painted as live tool/tool_complete
+        # cards while streaming (TOOL_CALL_ARGS/RESULT). Final display skips
+        # these so a streamed action is never rendered twice.
+        self._rendered: set[int] = set()
+        self.blocked: list[dict] = []
+        self.route: str | None = None
+        self.model: str | None = None
+        self.latency_ms: int | None = None
+        self.turn_id: str | None = None
+        self.done: bool = False
+        self.terminal_reason: str | None = None
+        self.run_error: dict | None = None
+        self._tool_names: dict[str, str] = {}
+
+    def _emit(self, event, data):
+        try:
+            self._put(event, data)
+        except Exception:
+            logger.debug("sensei adapter put(%s) failed", event, exc_info=True)
+
+    # -- Sensei event handlers ------------------------------------------------
+    def on_run_started(self, payload: dict):
+        self.run_id = str(payload.get("runId") or "") or None
+
+    def on_tool_call_start(self, payload: dict):
+        tool_id = str(payload.get("toolCallId") or "")
+        name = str(payload.get("toolCallName") or "action")
+        if tool_id:
+            self._tool_names[tool_id] = name
+
+    def on_tool_call_args(self, payload: dict):
+        if not isinstance(payload, dict):
+            return
+        tool_id = str(payload.get("toolCallId") or "")
+        args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+        if tool_id and isinstance(args, dict):
+            self.args_by_id[tool_id] = args
+            if tool_id not in self._seen_arg_ids:
+                self._seen_arg_ids.add(tool_id)
+                self.collected.append(args)
+        name = self._tool_names.get(tool_id, str(args.get("kind") or "action"))
+        target = args.get("target") if isinstance(args, dict) else ""
+        self._emit(
+            "tool",
+            {
+                "name": name,
+                "tid": tool_id,
+                "target": target,
+                "args": args,
+                "preview": str(target or "")[:500],
+            },
+        )
+
+    def on_tool_call_result(self, payload: dict):
+        if not isinstance(payload, dict):
+            return
+        tool_id = str(payload.get("toolCallId") or "")
+        name = self._tool_names.get(tool_id, "action")
+        buffered = self.args_by_id.get(tool_id)
+        if isinstance(buffered, dict):
+            self._rendered.add(id(buffered))
+        result = payload.get("result")
+        self._emit(
+            "tool_complete",
+            {
+                "tid": tool_id,
+                "name": name,
+                "is_error": False,
+                "result": result,
+            },
+        )
+
+    def on_custom_blocked(self, payload: dict):
+        # The AG-UI protocol emits TOOL_CALL_ARGS before CUSTOM. Close the
+        # already-painted live tool card as blocked, then let the caller raise
+        # the separate approval card. Never imply it executed successfully.
+        if not isinstance(payload, dict):
+            return
+        self.blocked.append(payload)
+        tool_id = str(payload.get("toolCallId") or "")
+        action = self.args_by_id.get(tool_id)
+        if isinstance(action, dict):
+            self._rendered.add(id(action))
+        self._emit(
+            "tool_complete",
+            {
+                "tid": tool_id,
+                "name": self._tool_names.get(
+                    tool_id, str((action or {}).get("kind") or "action")
+                ),
+                "is_error": True,
+                "result": payload.get("reason") or "blocked by Sensei",
+            },
+        )
+
+    def on_text_content(self, payload: dict):
+        delta = payload.get("delta") or ""
+        if delta:
+            self.reply_text += str(delta)
+            self._emit("token", {"text": str(delta)})
+
+    def on_run_finished(self, payload: dict):
+        self.route = payload.get("route")
+        self.model = payload.get("model")
+        self.latency_ms = payload.get("latency_ms")
+        # turn bookkeeping comes from the /chat/continue-style result when the
+        # fake or real server supplies it; harmless when absent.
+        self.turn_id = payload.get("turn_id") or self.turn_id
+        self.done = True
+
+    def on_run_error(self, payload: dict):
+        if isinstance(payload, dict):
+            self.run_error = dict(payload)
+
+    def final_actions(self, result: dict) -> list[dict]:
+        """Canonical action list: RUN_FINISHED extras win, else streamed."""
+        raw = result.get("actions") if isinstance(result, dict) else None
+        if isinstance(raw, list) and raw:
+            return [a for a in raw if isinstance(a, dict)]
+        return list(self.collected)
+
+    def final_blocked(self, result: dict) -> list[dict]:
+        raw = result.get("blocked_actions") if isinstance(result, dict) else None
+        if isinstance(raw, list) and raw:
+            return [b for b in raw if isinstance(b, dict)]
+        return list(self.blocked)
+
+
+def approval_needed(action: dict) -> bool:
+    """True when the fork must ask the user before this Sensei action."""
+    if not isinstance(action, dict):
+        return False
+    if action.get("executed"):
+        return False  # server already ran it: display only, never confirm
+    status = str(action.get("status") or "")
+    if status == "waiting_for_approval":
+        return True
+    if action.get("requires_confirm") or action.get("requires_confirmation"):
+        return True
+    return False
+
+
+def server_executed(action: dict) -> bool:
+    """True for _server_results rows (RUN/READ/... already run server-side)."""
+    return bool(isinstance(action, dict) and action.get("executed"))
+
+
+# ── The adapter ───────────────────────────────────────────────────────────
+class SenseiChatAdapter:
+    """One Sensei turn mapped onto one fork stream channel."""
+
+    def __init__(
+        self,
+        base_url: str | None = None,
+        source: str = SENSEI_SOURCE,
+        timeout_s: float = 120.0,
+    ):
+        self.base_url = (base_url or _sensei_base_url()).rstrip("/")
+        self.source = source
+        self.timeout_s = timeout_s
+
+    # -- HTTP -----------------------------------------------------------------
+    def _headers(self) -> dict:
+        headers = {"Content-Type": "application/json"}
+        token = _sensei_token()
+        if token:
+            headers["X-Master-AI-Token"] = token
+        return headers
+
+    def _post_json(self, path: str, body: dict) -> dict:
+        req = urllib.request.Request(
+            self.base_url + path,
+            data=json.dumps(body).encode(),
+            headers=self._headers(),
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                return json.loads(resp.read().decode("utf-8") or "{}")
+        except urllib.error.HTTPError as e:
+            try:
+                detail = e.read().decode("utf-8")[:500]
+            except Exception:
+                detail = ""
+            raise RuntimeError(f"sensei {path} HTTP {e.code}: {detail}") from e
+
+    def _open_agui_run(self, body: dict):
+        req = urllib.request.Request(
+            self.base_url + "/agui/run",
+            data=json.dumps(body).encode(),
+            headers=self._headers(),
+            method="POST",
+        )
+        # urlopen timeout applies to connect AND each blocking read.
+        return urllib.request.urlopen(req, timeout=self.timeout_s)
+
+    # -- stream plumbing --------------------------------------------------------
+    def _cancelled(self, stream_id: str) -> bool:
+        try:
+            from api.config import CANCEL_FLAGS
+        except Exception:
+            return False
+        flag = CANCEL_FLAGS.get(stream_id)
+        try:
+            return bool(flag is not None and flag.is_set())
+        except Exception:
+            return False
+
+    def _put_factory(self, stream_id: str):
+        from api.config import peek_stream
+
+        channel = peek_stream(stream_id)
+
+        def put(event, data):
+            if channel is None:
+                raise RuntimeError("stream channel gone")
+            channel.put_nowait((event, data))
+
+        return put
+
+    def _accumulate_token(self, stream_id: str, text: str):
+        try:
+            from api.config import STREAM_PARTIAL_TEXT, STREAMS_LOCK
+        except Exception:
+            return
+        try:
+            with STREAMS_LOCK:
+                STREAM_PARTIAL_TEXT[stream_id] = (
+                    STREAM_PARTIAL_TEXT.get(stream_id, "") + text
+                )
+        except Exception:
+            pass
+
+    # -- main entry (runs in the worker thread _start_run spawns) --------------
+    def start_run(
+        self,
+        *,
+        session_id: str,
+        msg: str,
+        model: str,
+        model_provider,
+        workspace: str,
+        stream_id: str,
+        attachments=None,
+        profile: str = "default",
+    ) -> None:
+        from api.config import STREAM_PARTIAL_TEXT, STREAMS_LOCK
+
+        install_decision_recorder()
+        try:
+            with STREAMS_LOCK:
+                STREAM_PARTIAL_TEXT.setdefault(stream_id, "")
+        except Exception:
+            pass
+        put = self._put_factory(stream_id)
+
+        def emit(event, data):
+            try:
+                put(event, data)
+            except Exception as e:
+                raise _StreamGone() from e
+
+        try:
+            self._run_turns(
+                session_id=session_id, msg=msg, stream_id=stream_id, put=put, emit=emit
+            )
+        except _StreamGone:
+            logger.debug("sensei adapter: stream %s gone, stopping", stream_id)
+        except _SenseiAbort as abort:
+            # apperror is terminal for the SSE relay
+            # (SSE_RELAY_CLOSE_EVENTS): no stream_end follows.
+            emit("apperror", {"message": str(abort), "code": abort.code})
+        except Exception as e:  # never hang the EventSource
+            logger.exception("sensei adapter turn failed for stream %s", stream_id)
+            try:
+                emit("apperror", {"message": f"sensei backend error: {e}"})
+            except _StreamGone:
+                pass
+
+    # -- turn loop ----------------------------------------------------------------
+    def _run_turns(self, *, session_id, msg, stream_id, put, emit) -> None:
+        first_body = {"prompt": msg, "session_id": session_id, "source": self.source}
+        turn_id: str | None = None
+        result: dict | None = None
+        for _round in range(MAX_ROUNDS):
+            if self._cancelled(stream_id):
+                emit(
+                    "cancel",
+                    {
+                        "message": "Cancelled by user",
+                        "type": "cancelled",
+                        "status": "cancelled",
+                    },
+                )
+                return
+            translator = SenseiEventTranslator(put)
+            if _round == 0:
+                result = self._read_agui_run(first_body, translator, stream_id, emit)
+                if result is None:  # transport died mid-stream
+                    raise _SenseiAbort(
+                        "sensei closed the stream mid-turn", code="stream_closed"
+                    )
+                turn_id = result.get("turn_id") or turn_id
+                if translator.run_error is not None:
+                    err = translator.run_error
+                    raise _SenseiAbort(
+                        str(err.get("message") or "sensei run failed"),
+                        code=str(err.get("code") or "run_error"),
+                    )
+            assert result is not None  # set by round 0 or the previous continue
+            reply = str(result.get("reply") or translator.reply_text or "")
+            # Round 0's /agui/run SSE already streamed the reply as token(s);
+            # blocking-shape results (continue rounds, tests) still need one.
+            if reply and not translator.reply_text:
+                translator.reply_text = reply
+                emit("token", {"text": reply})
+                self._accumulate_token(stream_id, reply)
+            actions = translator.final_actions(result)
+            self._emit_action_cards(translator, actions, emit)
+            # Approval phase: every needs-approval action becomes one card,
+            # decided through the REAL respond path, then ONE /chat/continue.
+            pending = [a for a in actions if approval_needed(a)]
+            pending.extend(self._blocked_to_actions(translator))
+            if not pending:
+                self._finish(
+                    session_id, stream_id, translator, result, emit, terminal_note=None
+                )
+                return
+            decisions = self._await_decisions(
+                session_id, stream_id, pending, translator, emit, put
+            )
+            if decisions is None:  # cancelled while parked
+                emit(
+                    "cancel",
+                    {
+                        "message": "Cancelled by user",
+                        "type": "cancelled",
+                        "status": "cancelled",
+                    },
+                )
+                return
+            verdicts = []
+            any_approved = False
+            for action, choice in decisions:
+                approved = choice in ("once", "session", "always")
+                any_approved = any_approved or approved
+                verdicts.append(
+                    {
+                        "action_id": action.get("id"),
+                        "verdict": "approved" if approved else "denied",
+                        "result": None,
+                        "final_state": None,
+                        "action": action,
+                    }
+                )
+            if not any_approved:
+                self._finish(
+                    session_id,
+                    stream_id,
+                    translator,
+                    result,
+                    emit,
+                    terminal_note="user_denied",
+                )
+                return
+            if not turn_id:
+                raise _SenseiAbort(
+                    "sensei turn has no turn_id; cannot continue", code="no_turn_id"
+                )
+            try:
+                result = self._post_json(
+                    "/chat/continue",
+                    {
+                        "parent_turn_id": turn_id,
+                        "action_results": verdicts,
+                        "prompt": "continue",
+                        "session_id": session_id,
+                        "source": self.source,
+                    },
+                )
+            except Exception as e:
+                raise _SenseiAbort(f"sensei /chat/continue failed: {e}") from e
+            if not isinstance(result, dict):
+                raise _SenseiAbort(
+                    "sensei /chat/continue returned no JSON", code="bad_continue"
+                )
+            turn_id = result.get("turn_id") or turn_id
+            if result.get("done"):
+                # Terminal: render the closing reply, then close. No parking:
+                # done means the server closed the turn.
+                reply2 = str(result.get("reply") or "")
+                if reply2:
+                    emit("token", {"text": reply2})
+                    self._accumulate_token(stream_id, reply2)
+                actions2 = result.get("actions")
+                if isinstance(actions2, list):
+                    self._emit_action_cards(
+                        translator, [a for a in actions2 if isinstance(a, dict)], emit
+                    )
+                self._finish(
+                    session_id, stream_id, translator, result, emit, terminal_note=None
+                )
+                return
+            # Not done: loop processes this continuation result next iteration
+            # (emit reply, render cards, park any new approvals, continue).
+        # Round cap hit: close honestly instead of looping forever.
+        emit(
+            "done",
+            {
+                "session": {"session_id": session_id},
+                "stream_id": stream_id,
+                "status": "completed",
+                "terminal_reason": "round_budget_exceeded",
+            },
+        )
+        emit("stream_end", {"session_id": session_id})
+
+    # -- /agui/run streaming read --------------------------------------------------
+    def _read_agui_run(
+        self, body: dict, translator: SenseiEventTranslator, stream_id: str, emit
+    ) -> dict | None:
+        """Stream one /agui/run SSE body. Returns the RUN_FINISHED payload,
+        or None when the transport died before RUN_FINISHED/RUN_ERROR."""
+        try:
+            resp = self._open_agui_run(body)
+        except Exception as e:
+            raise _SenseiAbort(f"cannot reach sensei at {self.base_url}: {e}") from e
+        finished: dict | None = None
+        saw_terminal = False
+        try:
+
+            def _cancel_check():
+                if self._cancelled(stream_id):
+                    raise _CancelRequested()
+
+            for event, data_text in iter_sse_frames(resp, cancel_check=_cancel_check):
+                payload = _json_or_text(data_text)
+                if not isinstance(payload, dict):
+                    payload = {"_raw": payload}
+                if event == "RUN_STARTED":
+                    translator.on_run_started(payload)
+                elif event == "TOOL_CALL_START":
+                    translator.on_tool_call_start(payload)
+                elif event == "TOOL_CALL_ARGS":
+                    translator.on_tool_call_args(payload)
+                    self._note_live_tool(stream_id, payload)
+                elif event == "TOOL_CALL_RESULT":
+                    translator.on_tool_call_result(payload)
+                elif event == "CUSTOM":
+                    translator.on_custom_blocked(payload)
+                elif event == "TEXT_MESSAGE_START":
+                    pass
+                elif event == "TEXT_MESSAGE_CONTENT":
+                    before = len(translator.reply_text)
+                    translator.on_text_content(payload)
+                    self._accumulate_token(stream_id, translator.reply_text[before:])
+                elif event == "TEXT_MESSAGE_END":
+                    pass
+                elif event == "RUN_FINISHED":
+                    finished = dict(payload)
+                    saw_terminal = True
+                    break
+                elif event == "RUN_ERROR":
+                    translator.on_run_error(payload)
+                    saw_terminal = True
+                    break
+        except _CancelRequested:
+            try:
+                resp.close()
+            except Exception:
+                pass
+            raise
+        finally:
+            try:
+                resp.close()
+            except Exception:
+                pass
+        if translator.run_error is not None:
+            error = translator.run_error
+            raise _SenseiAbort(
+                str(error.get("message") or "sensei run failed"),
+                code=str(error.get("code") or "run_error"),
+            )
+        if not saw_terminal:
+            return None  # dropped mid-stream
+        # RUN_FINISHED extras (turn_id/done/reply/actions/...) ride on the
+        # finished payload when the server supplies them; streamed state
+        # (reply text, collected args, blocked markers) stays authoritative
+        # otherwise. final_actions()/final_blocked() encode that precedence.
+        assert finished is not None
+        translator.on_run_finished(finished)
+        if finished.get("terminal_reason"):
+            translator.terminal_reason = finished["terminal_reason"]
+        if finished.get("reply") and not translator.reply_text:
+            translator.reply_text = str(finished["reply"])
+        return {**finished, "reply": translator.reply_text}
+
+    def _note_live_tool(self, stream_id: str, payload: dict):
+        try:
+            from api.config import STREAM_LIVE_TOOL_CALLS, STREAMS_LOCK
+        except Exception:
+            return
+        try:
+            args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+            with STREAMS_LOCK:
+                STREAM_LIVE_TOOL_CALLS.setdefault(stream_id, []).append(
+                    {
+                        "name": str(
+                            payload.get("toolCallId")
+                            and self._tool_name_hint(payload)
+                            or "action"
+                        ),
+                        "target": (
+                            args.get("target") if isinstance(args, dict) else ""
+                        ),
+                    }
+                )
+        except Exception:
+            pass
+
+    @staticmethod
+    def _tool_name_hint(payload: dict) -> str:
+        args = payload.get("args")
+        if isinstance(args, dict) and args.get("kind"):
+            return str(args["kind"])
+        return "action"
+
+    # -- action cards -----------------------------------------------------------------
+    def _emit_action_cards(
+        self, translator: SenseiEventTranslator, actions: list[dict], emit
+    ) -> None:
+        blocked_args_ids = {
+            id(translator.args_by_id.get(str(entry.get("toolCallId") or "")))
+            for entry in translator.blocked
+            if isinstance(entry, dict)
+            and isinstance(
+                translator.args_by_id.get(str(entry.get("toolCallId") or "")),
+                dict,
+            )
+        }
+        for action in actions:
+            if not isinstance(action, dict):
+                continue
+            if id(action) in blocked_args_ids:
+                continue  # CUSTOM blocked action is represented by its approval card
+            if id(action) in translator._rendered:
+                continue  # already painted live from TOOL_CALL_ARGS/RESULT
+            kind = str(action.get("kind") or "action")
+            target = str(action.get("target") or "")
+            tid = str(action.get("id") or uuid.uuid4().hex)
+            if server_executed(action):
+                status = str(action.get("status") or "")
+                preview = str(action.get("observed_text") or target or "")[:500]
+                emit(
+                    "tool",
+                    {
+                        "name": kind,
+                        "tid": tid,
+                        "target": target,
+                        "args": action,
+                        "preview": preview,
+                    },
+                )
+                emit(
+                    "tool_complete",
+                    {
+                        "tid": tid,
+                        "name": kind,
+                        "is_error": status not in ("success", "planned"),
+                    },
+                )
+            elif approval_needed(action):
+                continue  # raised as an approval card by the caller
+            else:
+                # Planned / preview actions (incl. BROWSER_* and the
+                # DONE/SEND_EMAIL/SEND_TELEGRAM/FBPOST fallback kinds):
+                # display only, never execute.
+                emit(
+                    "tool",
+                    {
+                        "name": kind,
+                        "tid": tid,
+                        "target": target,
+                        "args": action,
+                        "preview": str(target or "")[:500],
+                    },
+                )
+                emit("tool_complete", {"tid": tid, "name": kind, "is_error": False})
+
+    def _blocked_to_actions(self, translator: SenseiEventTranslator) -> list[dict]:
+        """Turn CUSTOM{blocked} markers into approval actions.
+
+        Kind/target come from the buffered TOOL_CALL_ARGS for the same
+        toolCallId (the real server emits START, ARGS, then CUSTOM per
+        blocked action); the reason becomes the card text.
+        """
+        actions = []
+        for entry in translator.blocked:
+            if not isinstance(entry, dict):
+                continue
+            tool_id = str(entry.get("toolCallId") or "")
+            buffered = translator.args_by_id.get(tool_id, {})
+            if not isinstance(buffered, dict):
+                buffered = {}
+            merged = dict(buffered)
+            merged.setdefault("id", uuid.uuid4().hex)
+            merged["status"] = "waiting_for_approval"
+            merged["requires_confirm"] = True
+            merged["executed"] = False
+            merged["blocked"] = True
+            reason = str(entry.get("reason") or "")
+            if reason and not str(merged.get("target") or ""):
+                merged["target"] = reason
+            merged["block_reason"] = reason
+            actions.append(merged)
+        return actions
+
+    # -- approvals ----------------------------------------------------------------------
+    def _await_decisions(
+        self,
+        session_id: str,
+        stream_id: str,
+        pending: list[dict],
+        translator: SenseiEventTranslator,
+        emit,
+        put,
+    ):
+        """Submit one approval card per action, wait for every choice.
+
+        Returns [(action, choice)] or None when the stream was cancelled.
+        """
+        from api.route_approvals import (
+            _lock as _approval_lock,
+            _pending as _pending_store,
+        )
+        from api.route_approvals import submit_pending
+
+        waiters = []
+        for action in pending:
+            approval_id = str(action.get("approval_id") or uuid.uuid4().hex)
+            action["approval_id"] = approval_id
+            kind = str(action.get("kind") or "action")
+            target = str(action.get("target") or "")
+            description = (
+                f"Sensei proposed {kind}: {target}".strip()[:500]
+                or "Sensei proposed an action"
+            )
+            entry = {
+                "approval_id": approval_id,
+                "command": target or kind,
+                "description": description,
+                "pattern_key": f"sensei:{approval_id}",
+                "pattern_keys": [f"sensei:{approval_id}"],
+                "sensei_action_id": action.get("id"),
+                "stream_id": stream_id,
+                "source": "sensei-adapter",
+            }
+            evt = register_approval_waiter(session_id, approval_id)
+            submit_pending(session_id, entry)
+            with _approval_lock:
+                store = _pending_store.get(session_id)
+                total = len(store) if isinstance(store, list) else (1 if store else 0)
+            emit("approval", {"pending": dict(entry), "pending_count": total})
+            waiters.append((action, approval_id, evt))
+        decisions = []
+        for action, approval_id, evt in waiters:
+            while True:
+                if self._cancelled(stream_id):
+                    return None
+                if evt.wait(timeout=APPROVAL_POLL_SECONDS):
+                    break
+            choice = take_decision(session_id, approval_id)
+            decisions.append((action, choice or "deny"))
+        return decisions
+
+    # -- finish ----------------------------------------------------------------------------
+    def _finish(
+        self,
+        session_id: str,
+        stream_id: str,
+        translator: SenseiEventTranslator,
+        result: dict,
+        emit,
+        terminal_note: str | None,
+    ) -> None:
+        done_payload: dict = {
+            "session": {"session_id": session_id},
+            "stream_id": stream_id,
+            "status": "completed",
+            "sensei_route": translator.route or result.get("route"),
+            "sensei_model": translator.model or result.get("model"),
+            "sensei_latency_ms": (
+                translator.latency_ms
+                if translator.latency_ms is not None
+                else result.get("latency_ms")
+            ),
+            "sensei_turn_id": translator.turn_id or result.get("turn_id"),
+            "sensei_done": result.get("done", translator.done),
+            "terminal_reason": (
+                terminal_note
+                or translator.terminal_reason
+                or result.get("terminal_reason")
+            ),
+        }
+        emit("done", done_payload)
+        emit("stream_end", {"session_id": session_id})
+
+
+class _SenseiAbort(Exception):
+    def __init__(self, message: str, code: str = "sensei_error"):
+        super().__init__(message)
+        self.code = code
+
+
+class _StreamGone(Exception):
+    pass
+
+
+class _CancelRequested(Exception):
+    pass
+
+
+def run_sensei_streaming(
+    session_id,
+    msg_text,
+    model,
+    workspace,
+    stream_id,
+    attachments=None,
+    *,
+    model_provider=None,
+    goal_related=False,
+    moa_config=None,
+) -> None:
+    """Worker-thread entry with the same shape _start_run uses.
+
+    Called instead of _run_agent_streaming when MASTER_AI_CHAT_BACKEND=sensei.
+    """
+    adapter = SenseiChatAdapter()
+    adapter.start_run(
+        session_id=session_id,
+        msg=msg_text,
+        model=model,
+        model_provider=model_provider,
+        workspace=workspace,
+        stream_id=stream_id,
+        attachments=attachments,
+    )
