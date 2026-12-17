@@ -9,13 +9,16 @@ translates Sensei events into the fork's own ``STREAMS[stream_id]`` channel,
 and parks for approval decisions through the fork's EXISTING
 ``/api/approval/respond`` path, continuing approved turns with Sensei's
 ``POST /chat/continue`` (blocking JSON, ``parent_turn_id`` + ``action_results``
-of ``{action_id, verdict, result, final_state, action}``). The current
-``stt_server.py`` ``/agui/run`` implementation omits ``api_handle.turn_id`` from
-``RUN_FINISHED``; until Sensei adds that field, approved turns fail closed with
-an explicit ``no_turn_id`` error rather than guessing from ``RUN_STARTED.runId``.
+of ``{action_id, verdict, result, final_state, action}``). ``RUN_FINISHED.turn_id``
+from ``/agui/run`` is the continuation parent; if it is absent, the adapter
+fails closed rather than guessing from ``RUN_STARTED.runId``.
 
 Hard rules (from the Sensei cross-check of stt_server.py):
-- NEVER execute an action locally. The adapter is display + confirm only.
+- Never execute an action locally. For an approved RUN, call Sensei's
+  loopback-only ``/chat/execute-approved`` route with the parent turn/action
+  IDs, then pass its cached, real result to ``/chat/continue``. Sensei resolves
+  the command from its server-side proposal record and runs
+  ``confirm_run()`` → ``run_command()`` → the sandbox; never use raw ``/exec``.
 - Actions the server already ran (``executed: True`` / ``observed_text`` /
   ``status: success|failure|blocked``) are display-only tool cards.
 - Only ``status == waiting_for_approval`` / ``requires_confirm`` /
@@ -404,7 +407,7 @@ class SenseiChatAdapter:
             headers["X-Master-AI-Token"] = token
         return headers
 
-    def _post_json(self, path: str, body: dict) -> dict:
+    def _post_json(self, path: str, body: dict, *, timeout_s: float | None = None) -> dict:
         req = urllib.request.Request(
             self.base_url + path,
             data=json.dumps(body).encode(),
@@ -412,7 +415,7 @@ class SenseiChatAdapter:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+            with urllib.request.urlopen(req, timeout=timeout_s or self.timeout_s) as resp:
                 return json.loads(resp.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as e:
             try:
@@ -576,20 +579,9 @@ class SenseiChatAdapter:
                     },
                 )
                 return
-            verdicts = []
-            any_approved = False
-            for action, choice in decisions:
-                approved = choice in ("once", "session", "always")
-                any_approved = any_approved or approved
-                verdicts.append(
-                    {
-                        "action_id": action.get("id"),
-                        "verdict": "approved" if approved else "denied",
-                        "result": None,
-                        "final_state": None,
-                        "action": action,
-                    }
-                )
+            any_approved = any(
+                choice in ("once", "session", "always") for _action, choice in decisions
+            )
             if not any_approved:
                 self._finish(
                     session_id,
@@ -604,6 +596,107 @@ class SenseiChatAdapter:
                 raise _SenseiAbort(
                     "sensei turn has no turn_id; cannot continue", code="no_turn_id"
                 )
+
+            verdicts = []
+            for action, choice in decisions:
+                approved = choice in ("once", "session", "always")
+                action_result = {
+                    "action_id": action.get("id"),
+                    "verdict": "approved" if approved else "denied",
+                    "result": None,
+                    "final_state": None,
+                    "action": action,
+                }
+                if approved and str(action.get("kind") or "").upper() == "RUN":
+                    if action.get("blocked"):
+                        # Sensei surfaced this action as blocked by its own
+                        # policy. A UI approval cannot override that decision.
+                        action_result["result"] = "blocked"
+                        action_result["final_state"] = {
+                            "status": "blocked",
+                            "executed": False,
+                            "observed_text": str(
+                                action.get("block_reason")
+                                or "Sensei safety checks refused this command."
+                            )[:4000],
+                        }
+                    else:
+                        if self._cancelled(stream_id):
+                            emit(
+                                "cancel",
+                                {
+                                    "message": "Cancelled by user",
+                                    "type": "cancelled",
+                                    "status": "cancelled",
+                                },
+                            )
+                            return
+                        action_id = str(action.get("id") or "").strip()
+                        if not action_id:
+                            raise _SenseiAbort(
+                                "approved RUN has no action_id; refusing to execute",
+                                code="no_action_id",
+                            )
+                        try:
+                            execution = self._post_json(
+                                "/chat/execute-approved",
+                                {
+                                    "parent_turn_id": turn_id,
+                                    "action_id": action_id,
+                                    "session_id": session_id,
+                                    "verdict": "approved",
+                                },
+                                timeout_s=max(self.timeout_s, 430.0),
+                            )
+                        except Exception as e:
+                            raise _SenseiAbort(
+                                f"sensei approved-action executor failed: {e}",
+                                code="approved_action_failed",
+                            ) from e
+                        final_state = execution.get("final_state")
+                        if (
+                            execution.get("ok") is not True
+                            or execution.get("action_id") != action_id
+                            or execution.get("result") not in ("success", "failure", "blocked")
+                            or not isinstance(final_state, dict)
+                        ):
+                            raise _SenseiAbort(
+                                "sensei approved-action executor returned an invalid result",
+                                code="bad_approved_action_result",
+                            )
+                        action_result["result"] = execution["result"]
+                        action_result["final_state"] = final_state
+                state_for_event = action_result.get("final_state")
+                if (
+                    approved
+                    and str(action.get("kind") or "").upper() == "RUN"
+                    and isinstance(state_for_event, dict)
+                    and state_for_event.get("executed") is True
+                ):
+                    final_state = state_for_event
+                    tid = self._tool_call_id(translator, action)
+                    emit(
+                        "tool",
+                        {
+                            "name": "RUN",
+                            "tid": tid,
+                            "target": str(action.get("target") or ""),
+                            "args": action,
+                            "preview": str(action.get("target") or "")[:500],
+                        },
+                    )
+                    emit(
+                        "tool_complete",
+                        {
+                            "tid": tid,
+                            "name": "RUN",
+                            "is_error": action_result.get("result") != "success",
+                            "result": action_result.get("result"),
+                            "output": str(final_state.get("observed_text") or "")[:4000],
+                            "exit_code": final_state.get("exit_code"),
+                        },
+                    )
+                verdicts.append(action_result)
             try:
                 result = self._post_json(
                     "/chat/continue",
@@ -823,6 +916,17 @@ class SenseiChatAdapter:
                     },
                 )
                 emit("tool_complete", {"tid": tid, "name": kind, "is_error": False})
+
+    @staticmethod
+    def _tool_call_id(translator: SenseiEventTranslator, action: dict) -> str:
+        action_id = str(action.get("id") or "")
+        for tool_call_id, buffered in translator.args_by_id.items():
+            if (
+                isinstance(buffered, dict)
+                and str(buffered.get("id") or "") == action_id
+            ):
+                return str(tool_call_id)
+        return action_id or uuid.uuid4().hex
 
     def _blocked_to_actions(self, translator: SenseiEventTranslator) -> list[dict]:
         """Turn CUSTOM{blocked} markers into approval actions.

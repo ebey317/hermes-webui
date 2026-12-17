@@ -112,6 +112,19 @@ class FakeSensei:
         self.continue_script: list = []
         self.requests: list = []
         self.continue_used: list = []
+        self.execute_used: list = []
+        self.execute_result: dict = {
+            "ok": True,
+            "action_id": "",
+            "verdict": "approved",
+            "result": "success",
+            "final_state": {
+                "status": "success",
+                "executed": True,
+                "observed_text": "fake-run-output",
+                "exit_code": 0,
+            },
+        }
         self._lock = threading.Lock()
         fake = self
 
@@ -147,6 +160,10 @@ class FakeSensei:
                                 "turn_id": "t-x",
                             }
                         fake.continue_used.append(body)
+                    elif self.path == "/chat/execute-approved":
+                        resp = dict(fake.execute_result)
+                        resp["action_id"] = body.get("action_id")
+                        fake.execute_used.append(body)
                     else:
                         resp = None
                 if self.path == "/agui/run":
@@ -164,6 +181,17 @@ class FakeSensei:
                         pass
                     return  # "close" scripts just end here: dropped connection
                 if self.path == "/chat/continue":
+                    raw = json.dumps(resp).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    try:
+                        self.wfile.write(raw)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    return
+                if self.path == "/chat/execute-approved":
                     raw = json.dumps(resp).encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
@@ -208,6 +236,19 @@ class FakeSensei:
             self.continue_script = []
             self.requests = []
             self.continue_used = []
+            self.execute_used = []
+            self.execute_result = {
+                "ok": True,
+                "action_id": "",
+                "verdict": "approved",
+                "result": "success",
+                "final_state": {
+                    "status": "success",
+                    "executed": True,
+                    "observed_text": "fake-run-output",
+                    "exit_code": 0,
+                },
+            }
 
     def agui_bodies(self):
         with self._lock:
@@ -216,6 +257,10 @@ class FakeSensei:
     def continue_bodies(self):
         with self._lock:
             return list(self.continue_used)
+
+    def execution_bodies(self):
+        with self._lock:
+            return list(self.execute_used)
 
 
 # ── Private fork server with the Sensei backend ───────────────────────────
@@ -537,6 +582,7 @@ def collect_async(base, stream_id, box):
 def test_approval_approve_continues_once(sensei_server, fake):
     base = sensei_server
     sid = make_session(base)
+    fake.execute_result["final_state"]["observed_text"] = "approval-e2e-output"
     fake.agui_script = [
         ("RUN_STARTED", {"runId": "r-4", "ts": "t"}),
         ("TOOL_CALL_START", {"toolCallId": "tc-4", "toolCallName": "RUN"}),
@@ -610,7 +656,15 @@ def test_approval_approve_continues_once(sensei_server, fake):
     kinds = [e for e, _ in events]
     assert "approval" in kinds, kinds
     assert kinds[-2:] == ["done", "stream_end"], kinds
-    # exactly one /chat/continue with the parent turn + verdict shape
+    # The fake upstream recorded one Sensei-executor request before continue.
+    executions = fake.execution_bodies()
+    assert len(executions) == 1, executions
+    assert executions[0]["parent_turn_id"] == "t-4", executions
+    assert executions[0]["action_id"] == "a-1", executions
+    assert executions[0]["session_id"] == sid, executions
+    assert executions[0]["verdict"] == "approved", executions
+
+    # Exactly one /chat/continue carries the real result and parent turn.
     bodies = fake.continue_bodies()
     assert len(bodies) == 1, bodies
     cont = bodies[0]
@@ -620,9 +674,16 @@ def test_approval_approve_continues_once(sensei_server, fake):
     ar = cont["action_results"][0]
     assert ar["action_id"] == "a-1" and ar["verdict"] == "approved", ar
     assert set(ar) >= {"action_id", "verdict", "result", "final_state", "action"}
+    assert ar["result"] == "success", ar
+    assert ar["final_state"]["executed"] is True, ar
+    assert ar["final_state"]["observed_text"] == "approval-e2e-output", ar
     # the continuation reply reached the transcript
     texts = [d.get("text", "") for d in events_of(events, "token")]
     assert any("done after approval" in t for t in texts), texts
+    completes = events_of(events, "tool_complete")
+    assert len(completes) == 1, completes
+    assert completes[0]["result"] == "success", completes
+    assert completes[0]["output"] == "approval-e2e-output", completes
 
 
 def test_approval_deny_stops_no_continue(sensei_server, fake):
@@ -681,6 +742,7 @@ def test_approval_deny_stops_no_continue(sensei_server, fake):
     kinds = [e for e, _ in events]
     assert "approval" in kinds and kinds[-2:] == ["done", "stream_end"], kinds
     assert fake.continue_bodies() == []
+    assert fake.execution_bodies() == []
     done = events_of(events, "done")[0]
     assert done.get("terminal_reason") == "user_denied", done
 
@@ -759,6 +821,10 @@ def test_blocked_custom_becomes_approval(sensei_server, fake):
         reader.join(timeout=120)
     bodies = fake.continue_bodies()
     assert len(bodies) == 1 and bodies[0]["parent_turn_id"] == "t-7", bodies
+    assert fake.execution_bodies() == []
+    blocked_result = bodies[0]["action_results"][0]
+    assert blocked_result["result"] == "blocked", blocked_result
+    assert blocked_result["final_state"]["executed"] is False, blocked_result
     assert events_of(box, "approval")
     # CUSTOM closes the in-flight card as blocked, not successful, and the
     # separate approval prompt is the only way to resume it.
@@ -789,7 +855,7 @@ def test_approval_fails_closed_when_real_agui_omits_turn_id(sensei_server, fake)
                 },
             },
         ),
-        # This is the current stt_server RUN_FINISHED envelope; turn_id is absent.
+        # Regression fixture: RUN_FINISHED omitted turn_id.
         (
             "RUN_FINISHED",
             {
@@ -821,6 +887,7 @@ def test_approval_fails_closed_when_real_agui_omits_turn_id(sensei_server, fake)
     finally:
         reader.join(timeout=120)
     assert fake.continue_bodies() == []
+    assert fake.execution_bodies() == []
     errors = events_of(box, "apperror")
     assert errors and "no turn_id" in errors[0]["message"], box
 
