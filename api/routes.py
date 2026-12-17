@@ -22800,6 +22800,13 @@ def _start_regeneration_stream_locked(
     worker_target = (
         _run_gateway_chat_streaming if backend_is_gateway else _run_agent_streaming
     )
+    # Master AI: regenerate/retry must use Sensei too, not the bundled agent.
+    from api.sensei_adapter import (
+        run_sensei_streaming as _run_sensei_streaming_regen,
+        sensei_backend_enabled as _sensei_enabled_regen,
+    )
+    if not backend_is_gateway and _sensei_enabled_regen():
+        worker_target = _run_sensei_streaming_regen
     worker_kwargs = {
         "model_provider": model_provider,
         "goal_related": goal_related,
