@@ -27,6 +27,24 @@ def test_nav_and_panel_follow_fork_conventions():
     assert "'common-ai'" in PANELS  # MAIN_VIEW_PANELS and lazy-load hook
 
 
+def test_mode_buttons_use_plain_i18n_labels_and_keep_mode_values():
+    labels = {
+        "status": ("Status", "status"),
+        "audit": ("Check-up", "audit"),
+        "email": ("Email", "email"),
+        "intake": ("Set up", "intake"),
+        "log": ("Add an application", "log"),
+    }
+    for mode, (label, value) in labels.items():
+        button = re.search(
+            r'<button[^>]*data-cai-mode="' + mode + r'"[^>]*>([^<]*)</button>', INDEX)
+        assert button, f"missing {mode} mode button"
+        assert button.group(1) == label
+        assert f'data-cai-mode="{value}"' in button.group(0)
+        assert f'data-i18n="common_ai_mode_{mode}"' in button.group(0)
+        assert f"common_ai_mode_{mode}: '{label}'" in I18N
+
+
 def test_js_never_uses_innerhtml_for_server_strings():
     assert "innerHTML" not in JS
     assert "textContent" in JS
