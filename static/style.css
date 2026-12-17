@@ -7388,3 +7388,6 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
 :root.dark[data-skin="master-ai"] .composer-box{background:#0D1612;border-color:rgba(200,169,106,.25);}
 :root[data-skin="master-ai"] .app-dialog,
 :root.dark[data-skin="master-ai"] .app-dialog{background:rgba(13,22,18,.99);border-color:rgba(200,169,106,.28);}
+
+/* Master AI: the emblem recolours with the theme (see static/brand.js) */
+.brand-logo{filter:var(--brand-filter,none);transition:filter .2s ease}

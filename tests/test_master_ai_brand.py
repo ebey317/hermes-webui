@@ -81,3 +81,39 @@ def test_one_time_brand_skin_reset_runs_before_paint():
     )
     out = subprocess.run([node, "-e", code, first], capture_output=True, text=True, timeout=30)
     assert out.stdout.strip() == '["master-ai","ares"]', out.stdout + out.stderr
+
+
+def test_logo_filter_follows_theme_accent():
+    """The emblem is emerald (hue ~168). Other themes rotate it to their accent.
+    Oracle: Python's colorsys hue, computed independently of brand.js."""
+    import colorsys, json, pathlib, shutil, subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    brand = pathlib.Path(__file__).resolve().parents[1] / "static" / "brand.js"
+    accents = ["#12806A", "#FB923C", "#0EA5E9", "#B347FF", "#FF4444", "#CCCCCC", "#C89A5A"]
+    code = (
+        "const b=require(process.argv[1]);"
+        "console.log(JSON.stringify(process.argv.slice(2).map(a=>b.brandFilterForAccent(a))));"
+    )
+    out = subprocess.run([node, "-e", code, str(brand), *accents], capture_output=True, text=True, timeout=30)
+    got = json.loads(out.stdout)
+    for accent, filt in zip(accents, got):
+        r, g, b = (int(accent[i : i + 2], 16) / 255 for i in (1, 3, 5))
+        h, l, s = colorsys.rgb_to_hls(r, g, b)
+        if s < 0.15:
+            assert filt == "grayscale(1)", (accent, filt)
+        else:
+            want = round(h * 360 - 168)
+            assert filt == ("" if want == 0 else f"hue-rotate({want}deg)"), (accent, filt, want)
+
+
+def test_header_icon_is_the_emblem_not_the_old_v():
+    import pathlib
+
+    html = (pathlib.Path(__file__).resolve().parents[1] / "static" / "index.html").read_text()
+    assert "app-titlebar-mark" not in html  # old cyan V gradient is gone
+    assert html.count('class="brand-logo"') + html.count("empty-logo-img brand-logo") >= 2
