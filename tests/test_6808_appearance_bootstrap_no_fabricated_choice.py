@@ -125,19 +125,18 @@ def test_fresh_browser_writes_nothing():
     assert out["store"] == {}
 
 
-def test_fresh_browser_still_paints_dark():
-    """The fix changes persistence only, never the pre-paint result."""
+def test_fresh_browser_paints_brand_skin_without_writes():
+    """No fabricated persistence; the pre-paint uses the Master AI default."""
     out = _run({})
-    assert "dark" in out["classes"], (
-        "the dark pre-paint fallback must be unchanged for an empty store"
-    )
-    assert out["skin"] is None
+    assert "dark" in out["classes"], "dark base must still be applied pre-paint"
+    assert out["skin"] == "master-ai"
+    assert out["writes"] == []
 
 
 @pytest.mark.parametrize(
     "initial,expected_theme,expected_skin",
     [
-        ({"hermes-theme": "dark"}, "dark", "default"),
+        ({"hermes-theme": "dark"}, "dark", "master-ai"),
         ({"hermes-skin": "mono"}, "dark", "mono"),
         ({"hermes-theme": "light", "hermes-skin": "mono"}, "light", "mono"),
     ],
