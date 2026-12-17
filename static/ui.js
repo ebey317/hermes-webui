@@ -4019,8 +4019,9 @@ function syncModelChip(){
   const compactText=_compactComposerModelChipLabel(sel.value||'', text);
   const gatewayRouting=_latestGatewayRoutingForSession(S.session);
   const displayText=_formatGatewayModelLabel(sel.value||'',compactText,gatewayRouting)||compactText;
-  label.textContent=displayText;
-  if(mobileLabel) mobileLabel.textContent=displayText;
+  const _niceText=(sel.value==='openrouter/free')?'Free models (auto)':displayText;
+  label.textContent=_niceText;
+  if(mobileLabel) mobileLabel.textContent=_niceText;
   chip.title=gatewayRouting?`${sel.value||'Conversation model'} ${_gatewayRoutingLabel(gatewayRouting)}`:(sel.value||'Conversation model');
   chip.classList.toggle('active',!!(dd&&dd.classList.contains('open')));
   if(mobileAction) mobileAction.classList.toggle('active',!!(dd&&dd.classList.contains('open')));

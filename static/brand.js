@@ -82,6 +82,55 @@
   }
   if (typeof document !== 'undefined') syncBackend();
 
+
+  // Plan / Review / Auto pills in the composer. The choice lives on the server
+  // (~/.master_ai_mode) so the CLI and every tab agree.
+  var MODE_HINT = {
+    plan: 'Plan: Sensei writes a plan and waits for your go-ahead',
+    review: 'Review: Sensei asks before changing anything',
+    auto: 'Auto: Sensei just does the work'
+  };
+  function initModePills() {
+    if (typeof document === 'undefined') return;
+    var host = document.querySelector('.composer-left');
+    if (!host || document.getElementById('modePills')) return;
+    var wrap = document.createElement('div');
+    wrap.id = 'modePills';
+    wrap.className = 'mode-pills';
+    wrap.setAttribute('role', 'radiogroup');
+    wrap.setAttribute('aria-label', 'Work mode');
+    ['plan', 'review', 'auto'].forEach(function (m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mode-pill';
+      b.dataset.mode = m;
+      b.title = MODE_HINT[m];
+      b.setAttribute('role', 'radio');
+      b.textContent = m.charAt(0).toUpperCase() + m.slice(1);
+      b.addEventListener('click', function () { pick(m); });
+      wrap.appendChild(b);
+    });
+    var div = host.querySelector('.composer-divider');
+    host.insertBefore(wrap, div ? div.nextSibling : host.firstChild);
+    function paint(mode) {
+      Array.prototype.forEach.call(wrap.children, function (b) {
+        var on = b.dataset.mode === mode;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    }
+    function pick(m) {
+      paint(m);
+      fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: m }) })
+        .then(function (r) { return r.json(); }).then(function (d) { if (d && d.mode) paint(d.mode); }).catch(function () {});
+    }
+    fetch('/api/mode').then(function (r) { return r.json(); }).then(function (d) { paint((d && d.mode) || 'auto'); }).catch(function () { paint('auto'); });
+  }
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initModePills);
+    else initModePills();
+  }
+
   root.brandFilterForAccent = brandFilterForAccent;
   root.syncBrandToSkin = syncBrandToSkin;
   if (typeof module !== 'undefined' && module.exports) module.exports = { brandFilterForAccent: brandFilterForAccent };

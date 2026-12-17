@@ -13908,6 +13908,11 @@ def handle_get(handler, parsed) -> bool:
             days = 7
         return j(handler, get_provider_cost_history(provider_id, days))
 
+    if parsed.path == "/api/mode":
+        from api.mode_state import get_mode
+
+        return j(handler, {"mode": get_mode()})
+
     if parsed.path == "/api/settings":
         settings = load_settings()
         from api.sensei_adapter import sensei_backend_enabled as _sb_settings
@@ -16728,6 +16733,14 @@ def handle_post(handler, parsed) -> bool:
             return bad(handler, _sanitize_error(e))
         except RuntimeError as e:
             return bad(handler, str(e), 409)
+
+    if parsed.path == "/api/mode":
+        from api.mode_state import set_mode
+
+        try:
+            return j(handler, {"mode": set_mode(body.get("mode"))})
+        except ValueError as e:
+            return bad(handler, str(e))
 
     # ── Settings (POST) ──
     if parsed.path == "/api/settings":

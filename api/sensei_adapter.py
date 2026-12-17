@@ -1259,6 +1259,25 @@ def apply_sensei_model_pick(model) -> None:
         pass
 
 
+_MODE_PREFIX = {
+    "plan": "[PLAN MODE: do not run commands or change anything. Reply with a short numbered plan and wait for the go-ahead.]\n\n",
+    "review": "[REVIEW MODE: before any step that changes a file or runs a command, say what you will do and wait for a yes.]\n\n",
+}
+
+
+def with_mode_prefix(msg_text, mode=None):
+    """Tell Sensei which mode the app is in. Auto adds nothing; never raises."""
+    try:
+        if mode is None:
+            from api.mode_state import get_mode
+
+            mode = get_mode()
+    except Exception:
+        return msg_text
+    prefix = _MODE_PREFIX.get(mode, "")
+    return prefix + msg_text if prefix and isinstance(msg_text, str) else msg_text
+
+
 def run_sensei_streaming(
     session_id,
     msg_text,
@@ -1279,7 +1298,7 @@ def run_sensei_streaming(
     apply_sensei_model_pick(model)
     adapter.start_run(
         session_id=session_id,
-        msg=msg_text,
+        msg=with_mode_prefix(msg_text),
         model=model,
         model_provider=model_provider,
         workspace=workspace,

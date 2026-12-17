@@ -7393,3 +7393,11 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
 .brand-logo{filter:var(--brand-filter,none);transition:filter .2s ease}
 html.backend-sensei [data-panel="tasks"],html.backend-sensei [data-panel="kanban"],html.backend-sensei [data-panel="logs"]{display:none !important}
 html.common-ai-off [data-panel="common-ai"]{display:none !important}
+
+/* Plan / Review / Auto pills */
+.mode-pills{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border,#2a2a1f);border-radius:999px;background:rgba(255,255,255,.03);margin-right:6px}
+.mode-pill{border:0;background:transparent;color:var(--muted,#9a8a5a);font:600 12px/1 inherit;padding:6px 11px;border-radius:999px;cursor:pointer;transition:background .15s,color .15s}
+.mode-pill:hover{color:var(--text,#f3e9c8)}
+.mode-pill.active{background:var(--accent,#d4a72c);color:#10100a}
+/* Sensei has no profiles: hide the leftover "default" chip */
+html.backend-sensei #profileChipWrap{display:none !important}
