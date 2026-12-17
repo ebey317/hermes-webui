@@ -76,14 +76,14 @@ class TestStreamingAuthErrorDetection:
             "'unauthorized' not in auth error detection block"
         )
 
-    def test_auth_error_hint_mentions_hermes_model(self):
-        """The auth_mismatch hint must mention 'hermes model' command."""
+    def test_auth_error_hint_points_to_settings(self):
+        """The auth_mismatch hint must point users to Settings, not a Hermes CLI."""
         src = _read("api/streaming.py")
         # Find the auth_mismatch apperror block
         idx = src.find("auth_mismatch")
         block = src[idx:idx + 500]
-        assert "hermes model" in block, (
-            "auth_mismatch hint must mention 'hermes model' command "
+        assert "Update the provider credentials in Settings" in block, (
+            "auth_mismatch hint must point to Settings "
             "so users know how to fix provider mismatch"
         )
 

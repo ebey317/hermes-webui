@@ -229,7 +229,7 @@ _PROVIDER_CATEGORIES = [
 _UNSUPPORTED_PROVIDER_NOTE = (
     "Advanced provider flows such as Nous Portal and GitHub Copilot are still "
     "terminal-first. OpenAI Codex and Anthropic Claude Code can be authenticated in this onboarding flow "
-    "when your Hermes config selects the corresponding provider."
+    "when your provider configuration selects the corresponding provider."
 )
 
 
@@ -769,8 +769,8 @@ def _status_from_runtime(cfg: dict, imports_ok: bool) -> dict:
         state = "agent_unavailable"
         note_key = "onboarding_notice_system_unavailable"
         note = (
-            "Hermes is not fully importable from the Web UI yet. Finish bootstrap or fix the "
-            "agent install before provider setup will work."
+            "Master AI is not fully importable from the Web UI yet. Finish setup or fix the "
+            "provider before provider setup will work."
         )
     elif chat_ready:
         state = "ready"
