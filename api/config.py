@@ -7023,6 +7023,11 @@ def get_available_models(*, prefer_cache: bool = False, force_refresh: bool = Fa
     checks that need a real live rebuild while preserving the default cache
     contract for every existing caller.
     """
+    from api.sensei_adapter import sensei_backend_enabled, sensei_model_groups
+
+    if sensei_backend_enabled():
+        return sensei_model_groups()
+
     global _cache_build_in_progress, _available_models_cache, _available_models_cache_ts
     global _available_models_live_rebuild_ts, _available_models_cache_source_fingerprint, _cache_build_cv
     # Config mtime check — must come before any config reads.

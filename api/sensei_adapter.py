@@ -1061,6 +1061,75 @@ class _CancelRequested(Exception):
     pass
 
 
+# ── Model picker: serve Sensei's own models ───────────────────────────────
+# The app's picker used to list the bundled Hermes agent's models. Chat goes
+# to Sensei, so the picker lists Sensei's (NVIDIA, OpenRouter, Ollama,
+# OpenCode, Meta) and a pick is applied through Sensei's POST /models. No keys
+# ever reach the browser.
+_PICKER_PROVIDERS = (
+    ("meta", "Meta Muse"),
+    ("nvidia", "NVIDIA NIM"),
+    ("openrouter", "OpenRouter (free)"),
+    ("opencode", "OpenCode"),
+    ("local", "Local (Ollama)"),
+)
+_EMBEDDING_HINTS = ("embed", "bert", "rerank", "minilm", "bge-", "e5-", "gte-")
+
+
+def _sensei_get_json(path: str, timeout_s: float = 8.0) -> dict:
+    req = urllib.request.Request(_sensei_base_url() + path)
+    token = _sensei_token()
+    if token:
+        req.add_header("X-Master-AI-Token", token)
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        return json.loads(resp.read().decode("utf-8") or "{}")
+
+
+def sensei_model_groups(fetch=_sensei_get_json) -> dict:
+    """Return a /api/models payload built from Sensei's provider lists."""
+    groups = []
+    active = ""
+    try:
+        active = str(fetch("/models").get("active") or "")
+    except Exception:
+        pass
+    for key, label in _PICKER_PROVIDERS:
+        try:
+            models = fetch(f"/models?provider={key}").get("models", [])
+        except Exception:
+            continue
+        out = []
+        for m in models:
+            pin = str(m.get("pin") or "").strip()
+            name = str(m.get("name") or pin)
+            if not pin or any(h in name.lower() for h in _EMBEDDING_HINTS):
+                continue
+            if key == "openrouter" and "free" not in (pin + str(m.get("hint", ""))).lower() and "\U0001f193" not in str(m.get("hint", "")):
+                continue  # OpenRouter keys are free-only; hide paid slugs
+            out.append({"id": pin, "label": name})
+        if out:
+            groups.append({"provider": label, "provider_id": key, "models": out})
+    default = active or (groups[0]["models"][0]["id"] if groups else "")
+    return {
+        "active_provider": active.split("::")[0] if "::" in active else "",
+        "default_model": default,
+        "configured_model_badges": {},
+        "groups": groups,
+        "aliases": {},
+    }
+
+
+def apply_sensei_model_pick(model) -> None:
+    """Tell Sensei which model the user picked (best effort, never raises)."""
+    pin = str(model or "").strip()
+    if not pin:
+        return
+    try:
+        SenseiChatAdapter()._post_json("/models", {"model": pin}, timeout_s=8.0)
+    except Exception:
+        pass
+
+
 def run_sensei_streaming(
     session_id,
     msg_text,
@@ -1078,6 +1147,7 @@ def run_sensei_streaming(
     Called instead of _run_agent_streaming when MASTER_AI_CHAT_BACKEND=sensei.
     """
     adapter = SenseiChatAdapter()
+    apply_sensei_model_pick(model)
     adapter.start_run(
         session_id=session_id,
         msg=msg_text,
