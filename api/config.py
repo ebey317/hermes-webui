@@ -9935,7 +9935,7 @@ _SETTINGS_DEFAULTS = {
     "voice_silence_ms": 1800,
     "raw_audio_mode": False,
     "theme": "dark",  # light | dark | system
-    "skin": "default",  # accent color skin: default | ares | mono | graphite | slate | poseidon | sisyphus | charizard | sienna | catppuccin | nous
+    "skin": "master-ai",  # default appearance is the Master AI brand; other skins remain selectable
     "font_size": "default",  # small | default | large | xlarge
     "session_jump_buttons": False,  # show Start/End transcript jump pills
     "render_user_markdown": False,  # opt-in: render full markdown in user messages (#3870)
@@ -10018,6 +10018,7 @@ _COMPOSER_CONTROL_ORDER_KEYS = {
 }
 _SETTINGS_THEME_VALUES = {"light", "dark", "system"}
 _SETTINGS_SKIN_VALUES = {
+    "master-ai",
     "default",
     "ares",
     "mono",
@@ -10071,6 +10072,8 @@ def _normalize_appearance(theme, skin) -> tuple[str, str]:
     if legacy:
         next_theme, legacy_skin = legacy
     elif raw_theme in _SETTINGS_THEME_VALUES:
+        # A stored theme without a stored skin keeps the historical neutral
+        # fallback; the brand default applies only when nothing is stored.
         next_theme, legacy_skin = raw_theme, "default"
     else:
         # Unknown themes used to exist; default to dark so upgrades stay visually stable.

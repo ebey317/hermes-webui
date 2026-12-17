@@ -27,7 +27,7 @@ def test_brand_palette_is_default_and_keeps_other_skins():
         assert color in CSS
     assert '[data-skin="master-ai"]' in CSS
     assert "value:'master-ai'" in BOOT
-    assert "hermes-skin')||'master-ai'" in INDEX
+    assert "m?m[1]:'master-ai'" in INDEX  # pre-paint fallback, legacy mapping intact
     assert "data-theme-val=\"dark\"" in INDEX  # other themes still selectable
 
 
