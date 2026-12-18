@@ -55,3 +55,29 @@ def test_opened_chat_hides_the_apps_own_notes_from_the_persons_words(tmp_path):
         encoding="utf-8",
     )
     assert _parse_chat(chat)[0]["content"] == "can I edit the cards?"
+
+
+def test_raw_command_lines_are_hidden_but_the_prose_and_output_stay():
+    raw = (
+        'SEARCH: "placard" site:app\n'
+        "Looking for where the cards are defined.\n"
+        'RUN: grep -r "card" ~/app | head -30\n'
+        "Searching the source files.\n\n"
+        "— server-dispatched output —\n"
+        '$ grep -r "card" ~/app | head -30\n'
+        "static/index.html:481: <button class=\"suggestion\">"
+    )
+    out = clean_sensei_reply(raw)
+    assert "SEARCH:" not in out and "RUN:" not in out
+    assert "Looking for where the cards are defined." in out
+    assert "static/index.html:481" in out
+
+
+def test_browser_directives_are_hidden_whatever_their_suffix():
+    assert clean_sensei_reply("BROWSER_NAV: http://x\nOpening the page.") == "Opening the page."
+    assert clean_sensei_reply("BROWSER_WAIT: 2000") == ""
+
+
+def test_normal_sentences_that_mention_run_or_search_are_kept():
+    text = "You can run the tests with pytest.\nSearch: is a word I like.\nRUN is a command."
+    assert clean_sensei_reply(text) == text

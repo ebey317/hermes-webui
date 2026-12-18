@@ -1364,6 +1364,10 @@ def relay_sensei_events(handler, opener=None, max_seconds=3600) -> bool:
 
 
 _PROTOCOL_DONE_RE = _re.compile(r"(?im)^[ \t]*DONE:.*(?:\n|$)")
+_DIRECTIVE_LINE_RE = _re.compile(
+    r"(?m)^[ \t]*(?:RUN|RUNTERM|READ|CREATE|EDIT|REMEMBER|SEARCH|THINK|RUN_SKILL|SUBAGENT"
+    r"|FETCH|MCP_CALL|SEND_EMAIL|SEND_TELEGRAM|FBPOST|BROWSER_[A-Z_]+):.*(?:\n|$)"
+)
 _PROTOCOL_ASK_RE = _re.compile(r"(?m)^([ \t]*)ASK:[ \t]*")
 
 
@@ -1385,6 +1389,7 @@ def clean_sensei_reply(text):
     if not isinstance(text, str) or not text:
         return text
     out = _PROTOCOL_DONE_RE.sub("", text)
+    out = _DIRECTIVE_LINE_RE.sub("", out)  # the action cards already show these
     out = _PROTOCOL_ASK_RE.sub(r"\1", out)
     cut = out.find("(raw:")
     if cut != -1 and ("Traceback" in out[cut:] or 'File "' in out[cut:]):
