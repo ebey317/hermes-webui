@@ -7422,3 +7422,15 @@ html.backend-sensei #profileChipWrap{display:none !important}
 .tahuti-voice-chip[data-state="speaking"] .tahuti-voice-dot{background:#F2EAD9}
 .tahuti-voice-chip[data-state="offline"] .tahuti-voice-dot{background:transparent;border:1px solid var(--muted,#c8a96a)}
 @media (max-width:640px){.tahuti-voice-chip{margin-left:4px;padding:2px 6px;font-size:10px}}
+
+/* Today's briefs on the home screen */
+.today-briefs{width:min(560px,92%);margin:14px auto 6px;text-align:left}
+.today-title{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted,#9a8a5a);margin:0 0 6px 2px}
+.today-card{border:1px solid var(--border,#2a2a1f);background:rgba(255,255,255,.03);border-radius:12px;padding:10px 14px;margin-bottom:8px}
+.today-kind{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent,#d4a72c)}
+.today-headline{font-size:15px;font-weight:600;margin:3px 0 6px;color:var(--text,#f3e9c8)}
+.today-item{font-size:13px;line-height:1.5;color:var(--text,#f3e9c8);padding:2px 0}
+.today-link{color:var(--accent,#d4a72c);text-decoration:none;border-bottom:1px dotted currentColor}
+.today-card{animation:todayIn .35s ease both}
+@keyframes todayIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.today-card{animation:none}}

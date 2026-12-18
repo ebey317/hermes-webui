@@ -13913,6 +13913,11 @@ def handle_get(handler, parsed) -> bool:
 
         return relay_sensei_events(handler)
 
+    if parsed.path == "/api/briefs/today":
+        from api.briefs import load_today
+
+        return j(handler, load_today())
+
     if parsed.path == "/api/mode":
         from api.mode_state import get_mode
 
