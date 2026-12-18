@@ -72,6 +72,20 @@ def _timestamp_epoch(value: str) -> float:
     return 0.0
 
 
+def _api_ask(text: str) -> str | None:
+    """The person's own words from an "[API REQUEST]" message, or None.
+
+    The web app sends Sensei a long instruction preface, then "[USER PROMPT]",
+    then the real ask, then sometimes a task list. Only the ask belongs on screen.
+    """
+    if not _API_REQUEST_RE.match(text.lstrip()):
+        return None
+    _, marker, ask = text.partition("[USER PROMPT]")
+    if not marker:
+        return None
+    return re.split(r"\s*\[Current task list", ask)[0].strip()
+
+
 def _parse_chat(path: Path) -> list[dict[str, Any]]:
     """Parse a Sensei .chat file into user/assistant messages.
 
@@ -92,6 +106,8 @@ def _parse_chat(path: Path) -> list[dict[str, Any]]:
         content = (match.group(3) + text[match.end():end]).strip()
         if not content:
             continue
+        if match.group(2) == "You":
+            content = _api_ask(content) or content
         messages.append({
             "role": "user" if match.group(2) == "You" else "assistant",
             "content": content,

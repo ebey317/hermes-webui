@@ -221,3 +221,29 @@ def test_api_request_title_is_the_real_ask_when_present(tmp_path, monkeypatch):
     body = "[API REQUEST] source: pupil lots of rules [USER PROMPT] what about my google skill? [Current task list - 5/5 done]"
     _write_chat(f, _transcript(f.stem, body, "ok"))
     assert sensei_chat.list_sensei_chat_sessions()[0]["title"] == "what about my google skill?"
+
+
+def test_opened_chat_shows_only_the_persons_words_not_the_instruction_preface(tmp_path):
+    from api.sensei_chat import _parse_chat
+
+    chat = tmp_path / "1790000000.chat"
+    chat.write_text(
+        "[2026-12-18 01:08:00 PM] You: [API REQUEST] source: webui\n"
+        "You are Sensei. Emit REMOTE_MCP with JSON... lots of internal rules.\n"
+        "[USER PROMPT] Name one fruit. One word.\n"
+        "[Current task list — 5/5 done] All tasks done.\n"
+        "[2026-12-18 01:08:02 PM] AI: Apple.\n",
+        encoding="utf-8",
+    )
+    msgs = _parse_chat(chat)
+    assert msgs[0]["role"] == "user"
+    assert msgs[0]["content"] == "Name one fruit. One word."
+    assert msgs[1]["content"] == "Apple."
+
+
+def test_plain_user_message_is_left_alone(tmp_path):
+    from api.sensei_chat import _parse_chat
+
+    chat = tmp_path / "1790000001.chat"
+    chat.write_text("[2026-12-18 01:09:00 PM] You: hello there\n[2026-12-18 01:09:01 PM] AI: hi\n", encoding="utf-8")
+    assert _parse_chat(chat)[0]["content"] == "hello there"
