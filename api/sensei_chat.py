@@ -17,6 +17,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from api.secret_redact import redact_secrets
+
 SENSEI_CHAT_DIR_ENV = "MASTER_AI_CHAT_DIR"
 SENSEI_CHAT_PREFIX = "sensei-chat-"
 CHAT_FILE_RE = re.compile(r"^[0-9]{1,20}$")
@@ -110,6 +112,7 @@ def _parse_chat(path: Path) -> list[dict[str, Any]]:
             continue
         if match.group(2) == "You":
             content = _api_ask(content) or content
+        content = redact_secrets(content)
         messages.append({
             "role": "user" if match.group(2) == "You" else "assistant",
             "content": content,

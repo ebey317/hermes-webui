@@ -40,6 +40,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from api.secret_redact import redact_secrets
+
 logger = logging.getLogger(__name__)
 
 BACKEND_ENV_VAR = "MASTER_AI_CHAT_BACKEND"
@@ -1390,7 +1392,7 @@ def clean_sensei_reply_chunk(text):
     """Same cleaning for one streamed chunk, without trimming its edges."""
     if not isinstance(text, str) or not text:
         return text
-    out = _PROTOCOL_DONE_RE.sub("", text)
+    out = _PROTOCOL_DONE_RE.sub("", redact_secrets(text))
     return _PROTOCOL_ASK_RE.sub(r"\1", out)
 
 
@@ -1403,7 +1405,7 @@ def clean_sensei_reply(text):
     """
     if not isinstance(text, str) or not text:
         return text
-    out = _PROTOCOL_DONE_RE.sub("", text)
+    out = _PROTOCOL_DONE_RE.sub("", redact_secrets(text))
     out = _DIRECTIVE_LINE_RE.sub("", out)  # the action cards already show these
     out = _PROTOCOL_ASK_RE.sub(r"\1", out)
     cut = out.find("(raw:")
