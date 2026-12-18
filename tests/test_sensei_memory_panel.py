@@ -14,10 +14,31 @@ def test_path_follows_the_override_when_sensei_is_active(monkeypatch, tmp_path):
     assert sa.sensei_memory_path() == tmp_path / "mem"
 
 
-def test_default_path_is_the_real_home_memory_file(monkeypatch):
+def _fake_home(monkeypatch, tmp_path):
+    import pwd
+    from types import SimpleNamespace
+
     monkeypatch.setenv("MASTER_AI_CHAT_BACKEND", "sensei")
     monkeypatch.delenv("MASTER_AI_MEMORY_FILE", raising=False)
-    assert sa.sensei_memory_path().name == ".master_ai_memory"
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(tmp_path)))
+
+
+def test_without_a_profile_it_uses_the_legacy_memory_file(monkeypatch, tmp_path):
+    _fake_home(monkeypatch, tmp_path)
+    assert sa.sensei_memory_path() == tmp_path / ".master_ai_memory"
+
+
+def test_the_sticky_profile_owns_its_own_memory_file(monkeypatch, tmp_path):
+    _fake_home(monkeypatch, tmp_path)
+    (tmp_path / ".master_ai_profiles" / "default").mkdir(parents=True)
+    (tmp_path / ".master_ai_active_profile").write_text("default")
+    assert sa.sensei_memory_path() == tmp_path / ".master_ai_profiles" / "default" / "memory"
+
+
+def test_a_stale_profile_pointer_falls_back_to_legacy(monkeypatch, tmp_path):
+    _fake_home(monkeypatch, tmp_path)
+    (tmp_path / ".master_ai_active_profile").write_text("deleted-profile")
+    assert sa.sensei_memory_path() == tmp_path / ".master_ai_memory"
 
 
 def test_write_replaces_content_and_keeps_a_backup_of_the_old_facts(tmp_path):

@@ -87,6 +87,15 @@ def sensei_memory_path():
         home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     except (KeyError, OSError):
         home = Path.home()
+    # Sensei keeps memory per profile: the sticky profile named in
+    # ~/.master_ai_active_profile owns ~/.master_ai_profiles/<name>/memory,
+    # and only with no profile does it use the legacy ~/.master_ai_memory.
+    try:
+        name = (home / ".master_ai_active_profile").read_text().strip()
+    except OSError:
+        name = ""
+    if name and (home / ".master_ai_profiles" / name).is_dir():
+        return home / ".master_ai_profiles" / name / "memory"
     return home / ".master_ai_memory"
 
 
