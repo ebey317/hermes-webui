@@ -31,6 +31,7 @@ Hard rules (from the Sensei cross-check of stt_server.py):
 """
 
 import json
+import re as _re
 import logging
 import os
 import socket
@@ -334,7 +335,7 @@ class SenseiEventTranslator:
         )
 
     def on_text_content(self, payload: dict):
-        delta = payload.get("delta") or ""
+        delta = clean_sensei_reply_chunk(payload.get("delta") or "")
         if delta:
             self.reply_text += str(delta)
             self._emit("token", {"text": str(delta)})
@@ -555,7 +556,9 @@ class SenseiChatAdapter:
                         code=str(err.get("code") or "run_error"),
                     )
             assert result is not None  # set by round 0 or the previous continue
-            reply = str(result.get("reply") or translator.reply_text or "")
+            reply = clean_sensei_reply(
+                str(result.get("reply") or translator.reply_text or "")
+            )
             self._replies.append(reply)
             self._answering_model = str(translator.model or result.get("model") or "") or self._answering_model
             # Round 0's /agui/run SSE already streamed the reply as token(s);
@@ -1314,6 +1317,35 @@ def relay_sensei_events(handler, opener=None, max_seconds=3600) -> bool:
             pass
     handler.close_connection = True
     return True
+
+
+_PROTOCOL_DONE_RE = _re.compile(r"(?im)^[ \t]*DONE:.*(?:\n|$)")
+_PROTOCOL_ASK_RE = _re.compile(r"(?m)^([ \t]*)ASK:[ \t]*")
+
+
+def clean_sensei_reply_chunk(text):
+    """Same cleaning for one streamed chunk, without trimming its edges."""
+    if not isinstance(text, str) or not text:
+        return text
+    out = _PROTOCOL_DONE_RE.sub("", text)
+    return _PROTOCOL_ASK_RE.sub(r"\1", out)
+
+
+def clean_sensei_reply(text):
+    """Hide Sensei's internal wording from the person reading the chat.
+
+    Removes "DONE: ..." status lines, turns "ASK: question" into just the
+    question, and cuts a raw Python traceback tail ("(raw: ... File ...") that
+    some skill errors append. Never raises; non-text passes through.
+    """
+    if not isinstance(text, str) or not text:
+        return text
+    out = _PROTOCOL_DONE_RE.sub("", text)
+    out = _PROTOCOL_ASK_RE.sub(r"\1", out)
+    cut = out.find("(raw:")
+    if cut != -1 and ("Traceback" in out[cut:] or 'File "' in out[cut:]):
+        out = out[:cut]
+    return _re.sub(r"\n{3,}", "\n\n", out).strip()
 
 
 _MODE_PREFIX = {
