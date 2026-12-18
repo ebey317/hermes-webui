@@ -67,6 +67,41 @@ def sensei_backend_enabled() -> bool:
     return os.environ.get(BACKEND_ENV_VAR, "").strip().lower() == BACKEND_SENSEI_VALUE
 
 
+def sensei_memory_path():
+    """Sensei's own memory file, when Sensei is the chat backend (else None).
+
+    The app's Memory panel used to read a separate, empty notes file while the
+    model remembered 35 facts somewhere else, so what you saw was not what it
+    knew. Pointing the panel at Sensei's file makes them the same thing.
+    MASTER_AI_MEMORY_FILE overrides the location (profiles, tests).
+    """
+    if not sensei_backend_enabled():
+        return None
+    import pwd
+    from pathlib import Path
+
+    override = os.environ.get("MASTER_AI_MEMORY_FILE", "").strip()
+    if override:
+        return Path(override).expanduser()
+    try:
+        home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (KeyError, OSError):
+        home = Path.home()
+    return home / ".master_ai_memory"
+
+
+def write_sensei_memory(path, content: str) -> None:
+    """Replace the memory file, keeping a timestamped copy of what was there."""
+    import shutil
+    import time as _t
+
+    if path.exists():
+        shutil.copy2(path, path.with_name(path.name + _t.strftime(".bak.%Y%m%d_%H%M%S")))
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def _sensei_base_url() -> str:
     return (
         os.environ.get(SENSEI_URL_ENV_VAR, "").strip() or DEFAULT_SENSEI_BASE_URL

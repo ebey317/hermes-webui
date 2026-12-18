@@ -22310,6 +22310,10 @@ def _handle_memory_read(handler, parsed=None):
     user_profile_enabled = _webui_truthy(mem_cfg.get("user_profile_enabled", True))
 
     mem_file = mem_dir / "MEMORY.md" if memory_enabled else None
+    from api.sensei_adapter import sensei_memory_path
+
+    if memory_enabled and sensei_memory_path() is not None:
+        mem_file = sensei_memory_path()  # the model's real memory, not a blank copy
     user_file = mem_dir / "USER.md" if user_profile_enabled else None
     soul_file = home / "SOUL.md"
     memory = (
@@ -28269,7 +28273,9 @@ def _handle_memory_write(handler, body):
         mem_dir = home / "memories"
     mem_dir.mkdir(parents=True, exist_ok=True)
     if section == "memory":
-        target = mem_dir / "MEMORY.md"
+        from api.sensei_adapter import sensei_memory_path
+
+        target = sensei_memory_path() or (mem_dir / "MEMORY.md")
     elif section == "user":
         target = mem_dir / "USER.md"
     elif section == "soul":
@@ -28284,7 +28290,12 @@ def _handle_memory_write(handler, body):
     if target.is_symlink():
         return bad(handler, "Cannot write to a symlinked memory file")
     try:
-        target.write_text(body["content"], encoding="utf-8")
+        from api.sensei_adapter import sensei_memory_path, write_sensei_memory
+
+        if section == "memory" and sensei_memory_path() == target:
+            write_sensei_memory(target, body["content"])  # keeps a dated backup
+        else:
+            target.write_text(body["content"], encoding="utf-8")
     except OSError as exc:
         if not isinstance(exc, PermissionError) and getattr(exc, "errno", None) != errno.EROFS:
             raise
