@@ -7409,3 +7409,16 @@ html.backend-sensei #profileChipWrap{display:none !important}
 .composer-footer.cf-icons .mode-pill,.composer-footer.cf-burger .mode-pill{border:1px solid var(--border,#2a2a1f);padding:8px 14px}
 .composer-footer.cf-icons .mode-model,.composer-footer.cf-burger .mode-model{display:inline-block}
 @media (max-width:640px){.composer-left{flex-wrap:wrap}.mode-pills{order:-1;flex:1 0 100%;margin:0 0 6px;border:0;background:transparent;padding:0;gap:6px}.mode-pill{border:1px solid var(--border,#2a2a1f);padding:8px 14px}.mode-model{display:inline-block}}
+
+/* Tahuti voice chip — small, quiet, read-only */
+.tahuti-voice-chip{display:inline-flex;align-items:center;gap:5px;margin-left:8px;
+  padding:2px 8px;border:1px solid var(--border-subtle,rgba(200,169,106,.18));
+  border-radius:999px;color:var(--muted,#c8a96a);font-size:11px;
+  letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.tahuti-voice-chip[hidden]{display:none}
+.tahuti-voice-dot{width:7px;height:7px;border-radius:50%;background:var(--muted,#c8a96a)}
+.tahuti-voice-chip[data-state="listening"] .tahuti-voice-dot{background:#12806A}
+.tahuti-voice-chip[data-state="thinking"] .tahuti-voice-dot{background:#C8A96A}
+.tahuti-voice-chip[data-state="speaking"] .tahuti-voice-dot{background:#F2EAD9}
+.tahuti-voice-chip[data-state="offline"] .tahuti-voice-dot{background:transparent;border:1px solid var(--muted,#c8a96a)}
+@media (max-width:640px){.tahuti-voice-chip{margin-left:4px;padding:2px 6px;font-size:10px}}
