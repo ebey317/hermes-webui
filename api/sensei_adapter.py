@@ -617,14 +617,21 @@ class SenseiChatAdapter:
             # decided through the REAL respond path, then ONE /chat/continue.
             pending = [a for a in actions if approval_needed(a)]
             pending.extend(self._blocked_to_actions(translator))
-            if not pending:
+            if not pending and (result.get("done") is not False or not turn_id):
                 self._finish(
                     session_id, stream_id, translator, result, emit, terminal_note=None
                 )
                 return
-            decisions = self._await_decisions(
-                session_id, stream_id, pending, translator, emit, put
-            )
+            if pending:
+                decisions = self._await_decisions(
+                    session_id, stream_id, pending, translator, emit, put
+                )
+            else:
+                # Sensei ran a command or read a file itself and left the turn
+                # open on purpose (done: false) so the model can read the output
+                # and answer. Without this next round the chat stopped right
+                # after the command line (2026-12-18).
+                decisions = []
             if decisions is None:  # cancelled while parked
                 emit(
                     "cancel",
@@ -638,7 +645,7 @@ class SenseiChatAdapter:
             any_approved = any(
                 choice in ("once", "session", "always") for _action, choice in decisions
             )
-            if not any_approved:
+            if decisions and not any_approved:
                 self._finish(
                     session_id,
                     stream_id,
@@ -789,7 +796,15 @@ class SenseiChatAdapter:
                 return
             # Not done: loop processes this continuation result next iteration
             # (emit reply, render cards, park any new approvals, continue).
-        # Round cap hit: close honestly instead of looping forever.
+        # Round cap hit: close honestly instead of looping forever, and say so
+        # on screen. Silence here left chats parked on a half-finished step.
+        note = (
+            f"I used all {MAX_ROUNDS} steps on this message and stopped before "
+            'finishing. Say "continue" and I will pick up where I left off.'
+        )
+        emit("token", {"text": note})
+        self._accumulate_token(stream_id, note)
+        self._replies.append(note)
         emit(
             "done",
             {

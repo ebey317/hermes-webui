@@ -456,7 +456,9 @@ def test_plain_reply_roundtrip(sensei_server, fake):
     # request contract: prompt + session + source reach Sensei
     bodies = fake.agui_bodies()
     assert len(bodies) == 1
-    assert bodies[0].get("prompt") == "probe plain"
+    # the app adds a short where-you-are note ahead of the person's own words
+    assert bodies[0].get("prompt").endswith("probe plain")
+    assert bodies[0].get("prompt").startswith("[WEB APP:")
     assert bodies[0].get("session_id") == sid
     assert bodies[0].get("source") == "pupil"
     # exact stream: one token, done with Sensei meta, then stream_end
@@ -1139,3 +1141,55 @@ def test_translator_blocked_merges_buffered_args():
     assert cand["status"] == "waiting_for_approval"
     assert cand["executed"] is False and cand["blocked"] is True
     assert cand["block_reason"] == "needs eyes"
+
+
+def test_round_cap_tells_the_person_instead_of_stopping_silently(sensei_server, fake):
+    """A turn that never finishes must end with a visible note, not a blank stop."""
+    base = sensei_server
+    sid = make_session(base)
+    unfinished = {
+        "reply": "still working",
+        "actions": [],
+        "blocked_actions": [],
+        "done": False,
+        "turn_id": "t-1",
+    }
+    script = [
+        ("RUN_STARTED", {"runId": "r-1", "ts": "t"}),
+        ("TEXT_MESSAGE_START", {"messageId": "m-1", "role": "assistant"}),
+        ("TEXT_MESSAGE_CONTENT", {"messageId": "m-1", "delta": "looking"}),
+        ("TEXT_MESSAGE_END", {"messageId": "m-1"}),
+        ("RUN_FINISHED", {"runId": "r-1", "turn_id": "t-1", "done": False, "actions": []}),
+    ]
+    _, events = run_script(base, fake, sid, "never ends", script, [unfinished])
+    text = "".join(d["text"] for d in events_of(events, "token"))
+    from api.sensei_adapter import MAX_ROUNDS
+
+    assert f"I used all {MAX_ROUNDS} steps" in text
+    assert "continue" in text.split("I used all")[-1]
+    done = events_of(events, "done")[-1]
+    assert done["terminal_reason"] == "round_budget_exceeded"
+    assert len(fake.continue_bodies()) == MAX_ROUNDS
+
+
+def test_server_run_command_gets_a_second_round_so_the_model_can_answer(sensei_server, fake):
+    """Sensei runs a command itself and reports done:false; the app must send
+    /chat/continue so the model can read the output and give the answer."""
+    base = sensei_server
+    sid = make_session(base)
+    script = [
+        ("RUN_STARTED", {"runId": "r-1", "ts": "t"}),
+        ("TEXT_MESSAGE_START", {"messageId": "m-1", "role": "assistant"}),
+        ("TEXT_MESSAGE_CONTENT", {"messageId": "m-1", "delta": "Let me look."}),
+        ("TEXT_MESSAGE_END", {"messageId": "m-1"}),
+        ("RUN_FINISHED", {"runId": "r-1", "turn_id": "t-1", "done": False,
+                          "terminal_reason": "server_progressed", "actions": []}),
+    ]
+    final = {"reply": "There are three cards.", "actions": [], "blocked_actions": [],
+             "done": True, "turn_id": "t-1", "terminal_reason": "no_actions"}
+    _, events = run_script(base, fake, sid, "how many cards?", script, [final])
+    text = "".join(d["text"] for d in events_of(events, "token"))
+    assert "There are three cards." in text
+    assert len(fake.continue_bodies()) == 1
+    assert fake.continue_bodies()[0]["action_results"] == []
+    assert events_of(events, "done")[-1].get("terminal_reason") != "round_budget_exceeded"
