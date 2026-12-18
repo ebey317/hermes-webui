@@ -488,6 +488,7 @@ class SenseiChatAdapter:
 
         install_decision_recorder()
         self._replies = []
+        self._answering_model = ""
         try:
             with STREAMS_LOCK:
                 STREAM_PARTIAL_TEXT.setdefault(stream_id, "")
@@ -505,7 +506,11 @@ class SenseiChatAdapter:
             self._run_turns(
                 session_id=session_id, msg=msg, stream_id=stream_id, put=put, emit=emit
             )
-            persist_sensei_turn(session_id, "\n\n".join(r for r in self._replies if r))
+            persist_sensei_turn(
+                session_id,
+                "\n\n".join(r for r in self._replies if r),
+                model=self._answering_model,
+            )
         except _StreamGone:
             logger.debug("sensei adapter: stream %s gone, stopping", stream_id)
         except _SenseiAbort as abort:
@@ -552,6 +557,7 @@ class SenseiChatAdapter:
             assert result is not None  # set by round 0 or the previous continue
             reply = str(result.get("reply") or translator.reply_text or "")
             self._replies.append(reply)
+            self._answering_model = str(translator.model or result.get("model") or "") or self._answering_model
             # Round 0's /agui/run SSE already streamed the reply as token(s);
             # blocking-shape results (continue rounds, tests) still need one.
             if reply and not translator.reply_text:
@@ -1038,7 +1044,10 @@ class SenseiChatAdapter:
             from api.streaming import _session_payload_with_full_messages
 
             persist_sensei_turn(
-                session_id, "\n\n".join(r for r in self._replies if r)
+                session_id,
+                "\n\n".join(r for r in self._replies if r),
+                model=getattr(self, "_answering_model", "")
+                or str(translator.model or result.get("model") or ""),
             )
             session_payload = redact_session_data(
                 _session_payload_with_full_messages(
@@ -1085,7 +1094,7 @@ class _CancelRequested(Exception):
     pass
 
 
-def persist_sensei_turn(session_id: str, reply: str) -> bool:
+def persist_sensei_turn(session_id: str, reply: str, model: str = "") -> bool:
     """Save Sensei's reply into the chat and clear the running state.
 
     Without this the reply streamed to the screen but was never stored, so
@@ -1113,9 +1122,10 @@ def persist_sensei_turn(session_id: str, reply: str) -> bool:
     s.pending_started_at = None
     s.pending_user_source = None
     if reply:
-        s.messages.append(
-            {"role": "assistant", "content": reply, "timestamp": int(_time.time())}
-        )
+        message = {"role": "assistant", "content": reply, "timestamp": int(_time.time())}
+        if model:
+            message["model"] = model  # the model that really answered, not the pick
+        s.messages.append(message)
     s.save()
     return True
 

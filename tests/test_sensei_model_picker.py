@@ -141,3 +141,31 @@ def test_usage_payload_is_empty_when_window_unknown_or_sensei_down():
         raise OSError("down")
 
     assert sensei_usage_payload({}, fetch=boom) == {}
+
+
+def test_persisted_reply_keeps_the_model_that_really_answered(monkeypatch):
+    saved = {}
+
+    class _S:
+        messages: list = []
+        pending_user_message = None
+        pending_attachments: list = []
+        pending_started_at = None
+        pending_user_source = None
+        active_stream_id = "x"
+
+        def save(self):
+            saved["messages"] = list(self.messages)
+
+    import api.models as models
+    import api.streaming as streaming
+    from api.sensei_adapter import persist_sensei_turn
+
+    monkeypatch.setattr(models, "get_session", lambda sid: _S())
+    monkeypatch.setattr(streaming, "_materialize_pending_user_turn_before_error", lambda s: None)
+    assert persist_sensei_turn("sid", "hello", model="nvidia/nemotron-3-ultra-550b-a55b")
+    assert saved["messages"][-1]["model"] == "nvidia/nemotron-3-ultra-550b-a55b"
+    saved.clear()
+    _S.messages = []
+    assert persist_sensei_turn("sid", "hello")
+    assert "model" not in saved["messages"][-1]
