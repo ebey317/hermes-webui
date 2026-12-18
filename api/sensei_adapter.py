@@ -1398,6 +1398,20 @@ _MODE_PREFIX = {
 }
 
 
+_APP_NOTE = (
+    "[WEB APP: this chat runs inside the Master AI web app, which cannot open or "
+    "control a browser, so never emit BROWSER_* lines here; answer directly or read "
+    "files instead. The app's own code is in ~/master-ai-webui-test (the home-screen "
+    "cards are the buttons in static/index.html).]\n\n"
+)
+
+
+def with_app_note(msg_text):
+    """Tell Sensei where it is running so it stops planning browser steps that
+    the web app can never perform. Never raises; non-text passes through."""
+    return _APP_NOTE + msg_text if isinstance(msg_text, str) and msg_text else msg_text
+
+
 def with_mode_prefix(msg_text, mode=None):
     """Tell Sensei which mode the app is in. Auto adds nothing; never raises."""
     try:
@@ -1431,7 +1445,7 @@ def run_sensei_streaming(
     apply_sensei_model_pick(model)
     adapter.start_run(
         session_id=session_id,
-        msg=with_mode_prefix(msg_text),
+        msg=with_app_note(with_mode_prefix(msg_text)),
         model=model,
         model_provider=model_provider,
         workspace=workspace,

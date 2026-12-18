@@ -31,3 +31,27 @@ def test_ordinary_text_with_the_word_raw_is_untouched():
 def test_non_text_and_empty_pass_through():
     assert clean_sensei_reply("") == ""
     assert clean_sensei_reply(None) is None
+
+
+def test_app_note_is_prepended_once_and_names_the_browser_limit():
+    from api.sensei_adapter import with_app_note
+
+    out = with_app_note("can I edit the cards?")
+    assert out.endswith("can I edit the cards?")
+    assert out.count("[WEB APP:") == 1 and "BROWSER_" in out.split("]")[0]
+    assert with_app_note("") == ""
+
+
+def test_opened_chat_hides_the_apps_own_notes_from_the_persons_words(tmp_path):
+    from api.sensei_chat import _parse_chat
+    from api.sensei_adapter import with_app_note, with_mode_prefix
+
+    sent = with_app_note(with_mode_prefix("can I edit the cards?", mode="plan"))
+    chat = tmp_path / "1790000002.chat"
+    chat.write_text(
+        "[2026-12-18 02:00:00 PM] You: [API REQUEST] source: pupil\n"
+        "rules...\n[USER PROMPT] " + sent + "\n[Current task list — 1/1 done] x\n"
+        "[2026-12-18 02:00:02 PM] AI: yes\n",
+        encoding="utf-8",
+    )
+    assert _parse_chat(chat)[0]["content"] == "can I edit the cards?"

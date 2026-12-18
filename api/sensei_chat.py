@@ -83,7 +83,9 @@ def _api_ask(text: str) -> str | None:
     _, marker, ask = text.partition("[USER PROMPT]")
     if not marker:
         return None
-    return re.split(r"\s*\[Current task list", ask)[0].strip()
+    ask = re.split(r"\s*\[Current task list", ask)[0].strip()
+    # Drop the app's own leading notes ([WEB APP: ...], [PLAN MODE: ...]).
+    return re.sub(r"^(?:\[(?:WEB APP|PLAN MODE|REVIEW MODE)[^\]]*\]\s*)+", "", ask).strip()
 
 
 def _parse_chat(path: Path) -> list[dict[str, Any]]:
