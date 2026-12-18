@@ -33,7 +33,7 @@ function boot(override) {
 }
 
 let c = boot();
-assert(c.source.url === 'http://100.101.249.96:8080/events', 'default events URL');
+assert(c.source.url === '/api/tahuti/events', 'default events URL');
 assert(c.label.textContent === 'idle' && !c.chip.hidden, 'initial idle, visible');
 assert(c.chip.dataset.state === 'idle', 'initial data state');
 

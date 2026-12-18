@@ -1259,6 +1259,53 @@ def apply_sensei_model_pick(model) -> None:
         pass
 
 
+def relay_sensei_events(handler, opener=None, max_seconds=3600) -> bool:
+    """Relay Sensei's /events stream to the browser from the app's own origin.
+
+    The page's security policy only allows connections to itself, so the voice
+    chip reads this route instead of Sensei's port directly. Read-only: nothing
+    from the browser is forwarded. Ends when either side disconnects.
+    """
+    import time as _time
+
+    opener = opener or urllib.request.urlopen
+    req = urllib.request.Request(_sensei_base_url() + "/events")
+    token = _sensei_token()
+    if token:
+        req.add_header("X-Master-AI-Token", token)
+    try:
+        upstream = opener(req, timeout=30)
+    except Exception:
+        handler.send_response(503)
+        handler.send_header("Content-Type", "text/plain")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+        return True
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Cache-Control", "no-cache")
+    handler.send_header("Connection", "close")
+    handler.end_headers()
+    deadline = _time.time() + max_seconds
+    try:
+        while _time.time() < deadline:
+            line = upstream.readline()
+            if not line:
+                break
+            handler.wfile.write(line)
+            if line in (b"\n", b"\r\n"):
+                handler.wfile.flush()
+    except Exception:
+        pass
+    finally:
+        try:
+            upstream.close()
+        except Exception:
+            pass
+    handler.close_connection = True
+    return True
+
+
 _MODE_PREFIX = {
     "plan": "[PLAN MODE: do not run commands or change anything. Reply with a short numbered plan and wait for the go-ahead.]\n\n",
     "review": "[REVIEW MODE: before any step that changes a file or runs a command, say what you will do and wait for a yes.]\n\n",

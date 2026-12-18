@@ -25,9 +25,8 @@
       var override=localStorage.getItem('tahuti_events_url');
       if(override) return override;
     }catch(_e){}
-    // Same host as the web app, Tahuti's own stream port. Same hostname means
-    // stt_server's origin-aware CORS echoes it back.
-    return location.protocol+'//'+location.hostname+':8080/events';
+    // Relayed by the app itself so the page's security policy allows it.
+    return '/api/tahuti/events';
   }
 
   function applyPayload(raw){

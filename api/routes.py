@@ -13908,6 +13908,11 @@ def handle_get(handler, parsed) -> bool:
             days = 7
         return j(handler, get_provider_cost_history(provider_id, days))
 
+    if parsed.path == "/api/tahuti/events":
+        from api.sensei_adapter import relay_sensei_events
+
+        return relay_sensei_events(handler)
+
     if parsed.path == "/api/mode":
         from api.mode_state import get_mode
 
