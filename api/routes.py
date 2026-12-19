@@ -13458,7 +13458,8 @@ def _handle_session_get(handler, parsed) -> bool:
 
 def handle_get(handler, parsed) -> bool:
     """Handle all GET routes. Returns True if handled, False for 404."""
-    from api import tahuti_bridge_proxy
+    from api import common_ai_proxy, tahuti_bridge_proxy
+    if common_ai_proxy.handle_get(handler, parsed): return True
     if tahuti_bridge_proxy.handle_get(handler, parsed): return True
     proxy_result = _handle_extension_sidecar_proxy(handler, parsed, "GET")
     if proxy_result is not False:
@@ -14934,7 +14935,8 @@ def _resolve_new_session_workspace(body, visible_prev_session_id):
 
 def handle_post(handler, parsed) -> bool:
     """Handle all POST routes. Returns True if handled, False for 404."""
-    from api import tahuti_bridge_proxy
+    from api import common_ai_proxy, tahuti_bridge_proxy
+    if common_ai_proxy.handle_post(handler, parsed): return True
     if tahuti_bridge_proxy.handle_post(handler, parsed): return True
     diag = RequestDiagnostics.maybe_start("POST", parsed.path, logger=logger, print_fn=getattr(handler, '_safe_webui_print', None))
     if parsed.path == "/api/csp-report":

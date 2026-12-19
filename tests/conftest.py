@@ -180,6 +180,11 @@ os.environ['HERMES_BASE_HOME'] = str(TEST_STATE_DIR)
 # ~/.hermes/config.yaml.  Override it before any product modules are imported so
 # tests that read/write config.yaml stay inside the isolated test home.
 os.environ['HERMES_CONFIG_PATH'] = str(TEST_STATE_DIR / 'config.yaml')
+# Sensei's chat list is read from the user's REAL home on purpose (the web
+# service runs with its own HOME). Tests must never see the operator's real
+# chats: point it at an empty test folder (2026-12-19 -- 6 session-list tests
+# failed because real `sensei-chat-*` rows leaked into every payload).
+os.environ['MASTER_AI_CHAT_DIR'] = str(TEST_STATE_DIR / 'sensei_chats_empty')
 
 # Model-selection env overrides must NOT leak from the runner into tests.
 # get_effective_default_model() (api/config.py) treats HERMES_MODEL / OPENAI_MODEL

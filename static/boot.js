@@ -2826,7 +2826,8 @@ function _applySkin(name){
   else document.documentElement.dataset.skin=key;
   _setResolvedTheme(_resolvedThemeBaseDark);
   // Recolour the emblem/tab icon once the skin's CSS variables have applied.
-  requestAnimationFrame(function(){ if(typeof syncBrandToSkin==='function') syncBrandToSkin(); });
+  const _resync=function(){ if(typeof syncBrandToSkin==='function') syncBrandToSkin(); };
+  if(typeof requestAnimationFrame==='function') requestAnimationFrame(_resync); else setTimeout(_resync,0);
 }
 
 function _pickTheme(name){

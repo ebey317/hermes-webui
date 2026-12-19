@@ -25,9 +25,10 @@ def test_cron_panel_loads_gateway_status_for_scheduling_guidance():
     assert "Gateway not configured" in panels
     assert "Gateway not running" in panels
     assert "Gateway endpoint not reachable" in panels
-    assert "configured gateway URL env var" in panels
-    assert "GATEWAY_HEALTH_URL" in panels
-    assert "scheduled jobs require the Hermes gateway daemon" in panels
+    # Plain-language wording in the fork: "environment variables", not "env var".
+    assert "configured gateway URL environment variables" in panels
+    # The fork drops Hermes branding (205b006cf) and the raw env var name.
+    assert "scheduled jobs require the Master AI gateway daemon" in panels
     assert "loadCronGatewayNotice()" in panels
 
 

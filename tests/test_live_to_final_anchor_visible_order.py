@@ -638,7 +638,8 @@ def test_recycled_assistant_turn_clears_live_anchor_attrs_before_role_refresh():
     recycle = recycle[recycle.index("if(!currentAssistantTurn){"):]
 
     loop_idx = recycle.index("for(const attr of _recycleResetAttrs) recycled.removeAttribute(attr);")
-    refresh_idx = recycle.index("if(role) role.outerHTML=_assistantRoleHtml(tsTitle, isTpsDisplayEnabled()?_formatTurnTps(m._turnTps):'');")
+    # The fork passes the answering model as a third argument (ff65514ca).
+    refresh_idx = recycle.index("if(role) role.outerHTML=_assistantRoleHtml(tsTitle, isTpsDisplayEnabled()?_formatTurnTps(m._turnTps):''")
     assert loop_idx < refresh_idx
 
 

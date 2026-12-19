@@ -18971,7 +18971,12 @@ function buildToolCard(tc){
         ${detailLead}
         ${visibleArgs.length?`<div class="tool-card-args">${
           visibleArgs.map(([k,v])=>{
-            let sv=String(v);
+            // Values can be nested objects (adapter `extras`), some without a
+            // prototype: String() threw and left the Stop button stuck (2026-12-19).
+            let sv;
+            if(v===null||v===undefined) sv='';
+            else if(typeof v!=='object') sv=String(v);
+            else { try{ sv=JSON.stringify(v); }catch(e){ sv=Object.prototype.toString.call(v); } }
             if(typeof _redactToolTargetLabel==='function'){ try{ sv=_redactToolTargetLabel(sv); }catch(e){} }
             return `<div class="tool-arg-pair"><span class="tool-arg-key">${esc(k)}</span><span class="tool-arg-val">${esc(sv)}</span></div>`;
           }).join('')
@@ -18997,6 +19002,7 @@ function buildToolCard(tc){
 function _colorDiffLines(text){
   if(typeof text !== 'string') return esc(String(text||''));
   return esc(text).split('\n').map(line=>{
+    if(/^(?:diff --git |index |new file |deleted file |rename |--- |\+\+\+ )/.test(line)) return `<span class="diff-line diff-file-header">${line}</span>`;
     if(line.startsWith('@@')) return `<span class="diff-line diff-hunk">${line}</span>`;
     if(line.startsWith('+')&&!line.startsWith('+++')) return `<span class="diff-line diff-plus">${line}</span>`;
     if(line.startsWith('-')&&!line.startsWith('---')) return `<span class="diff-line diff-minus">${line}</span>`;

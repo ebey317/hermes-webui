@@ -2,6 +2,13 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
+# These tests patch the Hermes agent package's token estimators. The fork runs
+# on the Sensei backend, where that package is optional: skip, don't fail,
+# when it is not installed.
+pytest.importorskip("agent.model_metadata")
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
