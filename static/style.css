@@ -7346,7 +7346,7 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
 .common-ai-gate-btn{min-width:96px;}
 .common-ai-sessions{display:grid;gap:6px;}
 .common-ai-session{display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-size:12px;}
-.common-ai-session-id{font-family:var(--mono,monospace);color:var(--accent-text);}
+.common-ai-session-id{font-family:var(--font-mono);color:var(--accent-text);}
 .common-ai-session-state{color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .common-ai-busy:disabled,.common-ai-busy[aria-busy="true"]{opacity:.5;cursor:wait;}
 @media (max-width:860px){

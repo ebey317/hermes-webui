@@ -2762,6 +2762,9 @@ function _syncThemeColorMeta(){
       meta.removeAttribute('media');
     });
   }catch(e){}
+  // Recolour the ninja emblem / tab icon from the same theme variables
+  // (runs on every skin and light/dark change, since both end here).
+  try{ if(typeof syncBrandToSkin==='function') syncBrandToSkin(); }catch(e){}
 }
 
 function _skinKey(skin){
@@ -2825,9 +2828,6 @@ function _applySkin(name){
   if(key==='default') delete document.documentElement.dataset.skin;
   else document.documentElement.dataset.skin=key;
   _setResolvedTheme(_resolvedThemeBaseDark);
-  // Recolour the emblem/tab icon once the skin's CSS variables have applied.
-  const _resync=function(){ if(typeof syncBrandToSkin==='function') syncBrandToSkin(); };
-  if(typeof requestAnimationFrame==='function') requestAnimationFrame(_resync); else setTimeout(_resync,0);
 }
 
 function _pickTheme(name){
