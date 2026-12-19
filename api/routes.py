@@ -22320,8 +22320,12 @@ def _handle_memory_read(handler, parsed=None):
 
     if memory_enabled and sensei_memory_path() is not None:
         mem_file = sensei_memory_path()  # the model's real memory, not a blank copy
-    user_file = mem_dir / "USER.md" if user_profile_enabled else None
-    soul_file = home / "SOUL.md"
+    from api.sensei_adapter import sensei_soul_path, sensei_user_path
+
+    # With Sensei as the chat backend, the panels show the soul.md / user.md
+    # Sensei really reads each turn, not the Hermes copies it never uses.
+    user_file = (sensei_user_path() or mem_dir / "USER.md") if user_profile_enabled else None
+    soul_file = sensei_soul_path() or home / "SOUL.md"
     memory = (
         mem_file.read_text(encoding="utf-8", errors="replace")
         if mem_file and mem_file.exists()
@@ -28283,9 +28287,13 @@ def _handle_memory_write(handler, body):
 
         target = sensei_memory_path() or (mem_dir / "MEMORY.md")
     elif section == "user":
-        target = mem_dir / "USER.md"
+        from api.sensei_adapter import sensei_user_path
+
+        target = sensei_user_path() or (mem_dir / "USER.md")
     elif section == "soul":
-        target = home / "SOUL.md"
+        from api.sensei_adapter import sensei_soul_path
+
+        target = sensei_soul_path() or (home / "SOUL.md")
     else:
         return bad(handler, 'section must be "memory", "user", or "soul"')
     # Refuse to write through a symlinked target file: a symlink planted at the
@@ -28296,9 +28304,19 @@ def _handle_memory_write(handler, body):
     if target.is_symlink():
         return bad(handler, "Cannot write to a symlinked memory file")
     try:
-        from api.sensei_adapter import sensei_memory_path, write_sensei_memory
+        from api.sensei_adapter import (
+            sensei_memory_path,
+            sensei_soul_path,
+            sensei_user_path,
+            write_sensei_memory,
+        )
 
-        if section == "memory" and sensei_memory_path() == target:
+        sensei_target = {
+            "memory": sensei_memory_path,
+            "user": sensei_user_path,
+            "soul": sensei_soul_path,
+        }[section]()
+        if sensei_target is not None and sensei_target == target:
             write_sensei_memory(target, body["content"])  # keeps a dated backup
         else:
             target.write_text(body["content"], encoding="utf-8")

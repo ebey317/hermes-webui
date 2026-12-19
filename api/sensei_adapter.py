@@ -69,36 +69,54 @@ def sensei_backend_enabled() -> bool:
     return os.environ.get(BACKEND_ENV_VAR, "").strip().lower() == BACKEND_SENSEI_VALUE
 
 
-def sensei_memory_path():
-    """Sensei's own memory file, when Sensei is the chat backend (else None).
-
-    The app's Memory panel used to read a separate, empty notes file while the
-    model remembered 35 facts somewhere else, so what you saw was not what it
-    knew. Pointing the panel at Sensei's file makes them the same thing.
-    MASTER_AI_MEMORY_FILE overrides the location (profiles, tests).
-    """
+def _sensei_profile_file(name: str, legacy_name: str):
+    """Path of one of Sensei's per-profile files, exactly as the CLI's
+    _pfile() resolves it: ~/.master_ai_profiles/<sticky profile>/<name>, or
+    ~/<legacy_name> with no (or a stale) profile. None unless Sensei is the
+    chat backend."""
     if not sensei_backend_enabled():
         return None
     import pwd
     from pathlib import Path
 
-    override = os.environ.get("MASTER_AI_MEMORY_FILE", "").strip()
-    if override:
-        return Path(override).expanduser()
     try:
         home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     except (KeyError, OSError):
         home = Path.home()
-    # Sensei keeps memory per profile: the sticky profile named in
-    # ~/.master_ai_active_profile owns ~/.master_ai_profiles/<name>/memory,
-    # and only with no profile does it use the legacy ~/.master_ai_memory.
+    # Sensei keeps these per profile: the sticky profile named in
+    # ~/.master_ai_active_profile owns ~/.master_ai_profiles/<name>/, and only
+    # with no profile does it use the legacy ~/.master_ai_* files.
     try:
-        name = (home / ".master_ai_active_profile").read_text().strip()
+        profile = (home / ".master_ai_active_profile").read_text().strip()
     except OSError:
-        name = ""
-    if name and (home / ".master_ai_profiles" / name).is_dir():
-        return home / ".master_ai_profiles" / name / "memory"
-    return home / ".master_ai_memory"
+        profile = ""
+    if profile and (home / ".master_ai_profiles" / profile).is_dir():
+        return home / ".master_ai_profiles" / profile / name
+    return home / legacy_name
+
+
+def sensei_memory_path():
+    """The memory file Sensei actually uses (MASTER_AI_MEMORY_FILE wins)."""
+    if not sensei_backend_enabled():
+        return None
+    from pathlib import Path
+
+    override = os.environ.get("MASTER_AI_MEMORY_FILE", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return _sensei_profile_file("memory", ".master_ai_memory")
+
+
+def sensei_soul_path():
+    """The user's own soul.md that Sensei puts in every turn's instructions
+    (2026-12-19). Backs the web app's Agent Soul panel."""
+    return _sensei_profile_file("soul.md", ".master_ai_soul.md")
+
+
+def sensei_user_path():
+    """The user's own user.md (about themselves), read by Sensei every turn.
+    Backs the web app's User Profile panel."""
+    return _sensei_profile_file("user.md", ".master_ai_user.md")
 
 
 def write_sensei_memory(path, content: str) -> None:
