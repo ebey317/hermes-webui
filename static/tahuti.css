@@ -1,0 +1,37 @@
+/* Tahuti panel — the voice is an orb. New file only; no existing CSS touched. */
+.tahuti-panel{--ink:#f2ead9;--gold:#c8a96a;--jade:#12806a;--bg:#070907;
+  min-height:100vh;background:radial-gradient(circle at 50% 35%,#0d2019,var(--bg) 70%);
+  color:var(--ink);font-family:system-ui,-apple-system,sans-serif;
+  display:flex;flex-direction:column;align-items:center;padding:24px 16px 40px;box-sizing:border-box}
+.tahuti-head{width:100%;max-width:760px;display:flex;justify-content:space-between;align-items:center;
+  letter-spacing:.18em;text-transform:uppercase;font-size:12px;color:var(--gold)}
+.tahuti-orb{width:min(46vw,220px);height:min(46vw,220px);border-radius:50%;margin:42px auto 28px;
+  background:radial-gradient(circle at 38% 32%,#1d6e58,#07110d 72%);
+  box-shadow:0 0 0 1px rgba(200,169,106,.35),0 0 44px rgba(18,128,106,.28);
+  animation:tahuti-idle 3.6s ease-in-out infinite}
+.tahuti-orb[data-state="listening"]{animation:tahuti-ring 1.1s ease-in-out infinite}
+.tahuti-orb[data-state="thinking"]{animation:tahuti-swirl 1.6s linear infinite}
+.tahuti-orb[data-state="speaking"]{animation:tahuti-speak .55s ease-in-out infinite}
+@keyframes tahuti-idle{50%{box-shadow:0 0 0 1px rgba(200,169,106,.5),0 0 64px rgba(18,128,106,.45)}}
+@keyframes tahuti-ring{0%,100%{box-shadow:0 0 0 2px var(--gold),0 0 30px rgba(18,128,106,.4)}
+  50%{box-shadow:0 0 0 18px rgba(200,169,106,.12),0 0 70px rgba(18,128,106,.7)}}
+@keyframes tahuti-swirl{to{transform:rotate(360deg)}}
+@keyframes tahuti-speak{50%{transform:scale(1.05)}}
+.tahuti-caption{min-height:64px;max-width:760px;width:100%;text-align:center;font-size:20px;
+  line-height:1.4;padding:0 8px}
+.tahuti-controls{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:18px 0}
+.tahuti-btn,.tahuti-select{min-height:48px;border:1px solid rgba(200,169,106,.45);border-radius:999px;
+  background:var(--emerald,#064E3B);color:var(--ink);padding:0 20px;font:inherit;cursor:pointer}
+.tahuti-btn:focus-visible,.tahuti-select:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.tahuti-btn[disabled]{opacity:.4;cursor:not-allowed}
+.tahuti-btn.hot{background:var(--jade)}
+.tahuti-settings{width:100%;max-width:760px;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;
+  font-size:13px;color:var(--gold)}
+.tahuti-settings input{max-width:190px;min-height:42px;background:#0D1612;color:var(--ink);
+  border:1px solid rgba(200,169,106,.35);border-radius:8px;padding:0 10px}
+.tahuti-history{width:100%;max-width:760px;list-style:none;padding:0;margin:22px 0 0;
+  border-top:1px solid rgba(200,169,106,.2)}
+.tahuti-history li{padding:10px 4px;border-bottom:1px solid rgba(200,169,106,.12);font-size:15px}
+.tahuti-state-label{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--gold)}
+@media (max-width:640px){.tahuti-orb{width:180px;height:180px;margin-top:26px}
+  .tahuti-caption{font-size:17px}.tahuti-btn{min-height:52px;font-size:16px}}

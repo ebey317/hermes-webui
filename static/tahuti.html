@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070907">
+<title>Tahuti — voice panel</title>
+<link rel="stylesheet" href="tahuti.css">
+</head>
+<body class="tahuti-panel">
+<header class="tahuti-head">
+  <span>Master AI · Tahuti</span>
+  <span class="tahuti-state-label" id="tahutiStateLabel">Tahuti: idle</span>
+</header>
+
+<div class="tahuti-orb" id="tahutiOrb" data-state="idle" aria-hidden="true"></div>
+
+<p class="tahuti-caption" id="tahutiCaption" role="status" aria-live="polite">Hold to talk, or press Space.</p>
+
+<div class="tahuti-controls">
+  <button class="tahuti-btn" type="button" id="tahutiTalk">🎤 Hold to talk</button>
+  <button class="tahuti-btn" type="button" id="tahutiMute" aria-pressed="false">Mute</button>
+  <button class="tahuti-btn" type="button" id="tahutiStop">Stop</button>
+</div>
+
+<div class="tahuti-settings">
+  <label for="tahutiVoice">Voice
+    <select class="tahuti-select" id="tahutiVoice">
+      <option value="en-US-JennyNeural">Jenny</option>
+      <option value="en-US-AndrewNeural">Andrew</option>
+      <option value="en-US-AvaNeural">Ava</option>
+      <option value="en-US-EricNeural">Eric</option>
+    </select>
+  </label>
+</div>
+
+<ul class="tahuti-history" id="tahutiHistory" aria-label="Transcript history"></ul>
+
+<script src="tahuti.js"></script>
+</body>
+</html>
