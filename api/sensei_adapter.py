@@ -1407,6 +1407,7 @@ _PICKER_PROVIDERS = (
     ("openrouter", "OpenRouter (free)"),
     ("opencode", "OpenCode"),
     ("local", "Local (Ollama)"),
+    ("venice", "Venice"),
 )
 _EMBEDDING_HINTS = ("embed", "bert", "rerank", "minilm", "bge-", "e5-", "gte-")
 
