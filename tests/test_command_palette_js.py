@@ -214,6 +214,76 @@ def test_palette_behaviour():
     assert out["noMatchFetchAdded"] == 0 and out["stillOpenAfterNoMatchEnter"] is True
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_shortcut_works_from_the_composer_text_field():
+    """Ctrl+K must open the palette from the composer TEXTAREA (where people
+    type), must not fire from other inputs (model search box etc.), and must
+    toggle closed from the palette's own input. Old rule failed the first case:
+    boot.js returned early on any text field."""
+    harness = r"""
+const fs = require('fs');
+function el(tag) {
+  const e = {
+    tag, children: [], listeners: {}, className: '', id: '', hidden: false,
+    textContent: '', type: '', value: '', _attrs: {}, style: {},
+    appendChild(c) { this.children.push(c); c.parent = this; return c; },
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter(x => x !== this); },
+    setAttribute(k, v) { this._attrs[k] = String(v); },
+    getAttribute(k) { return this._attrs[k]; },
+    removeAttribute(k) { delete this._attrs[k]; },
+    hasAttribute(k) { return k in this._attrs; },
+    addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
+    fire(t, ev) { (this.listeners[t] || []).forEach(f => f(ev || {})); },
+    focus() { global.document.activeElement = this; },
+  };
+  return e;
+}
+function makeDoc() {
+  const byId = {};
+  const doc = {
+    readyState: 'complete', activeElement: null, body: el('body'),
+    createElement: (t) => el(t),
+    getElementById: (id) => byId[id] || null,
+    addEventListener() {}, dispatchEvent() {},
+  };
+  return { doc, byId };
+}
+const { doc, byId } = makeDoc();
+global.document = doc;
+const msgBox = el('textarea'); msgBox.tagName = 'TEXTAREA'; msgBox.id = 'msg'; byId.msg = msgBox;
+const modelSearch = el('input'); modelSearch.tagName = 'INPUT'; modelSearch.id = 'modelSearch'; byId.modelSearch = modelSearch;
+const otherArea = el('textarea'); otherArea.tagName = 'TEXTAREA'; otherArea.id = 'notes'; byId.notes = otherArea;
+const { createPalette } = require(process.argv[1]);
+const p = createPalette({ document: doc, fetch: () => ({}), hooks: {}, getElementById: (id) => byId[id] || null });
+const out = {};
+// TEXTAREA #msg: opens.
+out.fromComposer = p.handleShortcut({ target: msgBox });
+out.openAfterComposer = p.isOpen();
+// Now focus sits in the palette's own input: Ctrl+K toggles closed.
+const pal = doc.body.children.find(c => c.className === 'cmd-palette');
+const palInput = pal.children.find(c => c.className === 'cmd-input');
+out.fromOwnInput = p.handleShortcut({ target: palInput });
+out.closedAfterOwnInput = !p.isOpen();
+// INPUT elsewhere (model search): never opens, focus untouched.
+out.fromOtherInput = p.handleShortcut({ target: modelSearch });
+out.stayedClosedAfterOtherInput = !p.isOpen();
+// Some other TEXTAREA: also not ours to steal.
+out.fromOtherTextarea = p.handleShortcut({ target: otherArea });
+// Neutral target (body): opens like before.
+out.fromBody = p.handleShortcut({ target: doc.body });
+out.openAfterBody = p.isOpen();
+console.log(JSON.stringify(out));
+"""
+    r = subprocess.run(["node", "-e", harness, str(JS)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out["fromComposer"] is True and out["openAfterComposer"] is True
+    assert out["fromOwnInput"] is True and out["closedAfterOwnInput"] is True
+    assert out["fromOtherInput"] is False and out["stayedClosedAfterOtherInput"] is True
+    assert out["fromOtherTextarea"] is False
+    assert out["fromBody"] is True and out["openAfterBody"] is True
+
+
 def test_palette_wired_and_text_only():
     index = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
     assert "static/command_palette.js" in index

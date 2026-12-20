@@ -2475,14 +2475,19 @@ document.addEventListener('keydown',async e=>{
     }
   }
   if((e.metaKey||e.ctrlKey)&&e.key==='k'){
+    // Box 7 fix: the palette decides itself, so the shortcut also works
+    // from the composer textarea (people type there), toggles closed from
+    // the palette's own input, and never fires in other inputs (model
+    // search etc.). Old new-chat behaviour stays the fallback below.
+    const palette=window.CommandPalette;
+    if(palette&&typeof palette.handleShortcut==='function'){
+      if(palette.handleShortcut(e)) e.preventDefault();
+      return;
+    }
     const t=e.target;
     const isText=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable);
     if(isText) return;
     e.preventDefault();
-    // Box 7: Ctrl+K opens the command palette (new chat, switch model,
-    // switch mode, open settings, focus composer). The old new-chat
-    // behaviour stays as the palette's first action and as the fallback
-    // here if the palette module did not load.
     if(window.CommandPalette&&typeof window.CommandPalette.toggle==='function'){
       window.CommandPalette.toggle();return;
     }

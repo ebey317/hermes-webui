@@ -164,11 +164,28 @@
 
     function toggle() { if (panel) close(); else open(); }
 
+    /* Ctrl/Cmd+K decision, testable in isolation (boot.js delegates here):
+       palette open -> toggle closed (even from its own input);
+       closed + target is the composer #msg -> open (people type there);
+       closed + any other text field -> ignore (never steal);
+       closed + anything else -> open. Returns whether we acted. */
+    function handleShortcut(e) {
+      if (panel) { close(); return true; }
+      var t = e && e.target;
+      var tagName = String((t && t.tagName) || '').toUpperCase();
+      var isComposer = !!(t && t.id === 'msg');
+      var isText = !!(t && (tagName === 'INPUT' || tagName === 'TEXTAREA' || t.isContentEditable));
+      if (!isComposer && isText) return false;
+      open();
+      return true;
+    }
+
     return {
       open: open,
       close: close,
       toggle: toggle,
       isOpen: isOpen,
+      handleShortcut: handleShortcut,
       get lastFocus() { return lastFocus; },
       _move: move,
       _render: render,
