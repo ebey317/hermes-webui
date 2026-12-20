@@ -2475,10 +2475,22 @@ document.addEventListener('keydown',async e=>{
     }
   }
   if((e.metaKey||e.ctrlKey)&&e.key==='k'){
+    // Box 7 fix: the palette decides itself, so the shortcut also works
+    // from the composer textarea (people type there), toggles closed from
+    // the palette's own input, and never fires in other inputs (model
+    // search etc.). Old new-chat behaviour stays the fallback below.
+    const palette=window.CommandPalette;
+    if(palette&&typeof palette.handleShortcut==='function'){
+      if(palette.handleShortcut(e)) e.preventDefault();
+      return;
+    }
     const t=e.target;
     const isText=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable);
     if(isText) return;
     e.preventDefault();
+    if(window.CommandPalette&&typeof window.CommandPalette.toggle==='function'){
+      window.CommandPalette.toggle();return;
+    }
     // If the current session has no messages AND nothing is in flight, just focus
     // the composer rather than creating another empty session that will clutter
     // the sidebar list (#1171). See the matching guard in $('btnNewChat').onclick

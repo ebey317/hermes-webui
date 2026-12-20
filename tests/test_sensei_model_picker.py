@@ -169,3 +169,18 @@ def test_persisted_reply_keeps_the_model_that_really_answered(monkeypatch):
     _S.messages = []
     assert persist_sensei_turn("sid", "hello")
     assert "model" not in saved["messages"][-1]
+
+
+def test_venice_models_from_sensei_get_their_own_group():
+    """Overseer box 2 (2026-12-20): Sensei serves 145 Venice models but the picker's
+    fixed provider list had no Venice entry, so none showed. Oracle: Sensei's
+    /models?provider=venice answer, pins as Sensei returns them."""
+    data = dict(FAKE)
+    data["/models?provider=venice"] = {"models": [
+        {"pin": "venice::gemini-4-carbon", "name": "gemini-4-carbon"},
+        {"pin": "venice::text-embedding-bge-m3", "name": "text-embedding-bge-m3"},
+    ]}
+    out = sa.sensei_model_groups(fetch=lambda p, timeout_s=8.0: data[p] if p in data else (_ for _ in ()).throw(OSError("down")))
+    groups = {g["provider_id"]: g for g in out["groups"]}
+    assert [m["id"] for m in groups["venice"]["models"]] == ["venice::gemini-4-carbon"]  # embedding hidden
+    assert groups["venice"]["provider"] == "Venice"

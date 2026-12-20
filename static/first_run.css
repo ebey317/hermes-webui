@@ -1,0 +1,13 @@
+/* Common AI first-run card (B4): two plain questions, big targets, no settings. */
+.first-run-overlay{position:fixed;inset:0;z-index:1100;background:rgba(7,12,19,.86);display:flex;align-items:center;justify-content:center;padding:20px}
+.first-run-card{width:100%;max-width:460px;background:var(--surface,#0f1a16);color:var(--strong,#f2efe6);border:1px solid var(--border,#3a3a3a);border-radius:16px;padding:26px 22px;box-shadow:0 18px 60px rgba(0,0,0,.5)}
+.first-run-card .fr-title{margin:0 0 8px;font-size:1.45rem;line-height:1.25}
+.first-run-card .fr-sub{margin:0 0 16px;font-size:1.05rem;line-height:1.5;opacity:.9}
+.first-run-card .fr-input{width:100%;box-sizing:border-box;font:inherit;font-size:1.05rem;padding:12px 14px;border-radius:10px;border:1px solid var(--border,#3a3a3a);background:var(--input-bg,#0a120f);color:inherit}
+.first-run-card .fr-ask{resize:vertical;min-height:84px;margin-top:10px}
+.first-run-card .fr-chips{display:flex;flex-wrap:wrap;gap:8px}
+.first-run-card .fr-chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid var(--border,#3a3a3a);background:transparent;color:inherit;font:inherit;font-size:.98rem;cursor:pointer}
+.first-run-card .fr-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.first-run-card .fr-primary{min-height:48px;padding:10px 22px;border-radius:12px;border:1px solid #1f7a4d;background:#1f7a4d;color:#fff;font:inherit;font-size:1.05rem;font-weight:600;cursor:pointer}
+.first-run-card .fr-quiet{min-height:44px;padding:8px 10px;border:0;background:transparent;color:inherit;opacity:.75;font:inherit;text-decoration:underline;cursor:pointer}
+.first-run-card :is(button,input,textarea):focus-visible{outline:3px solid #f5c542;outline-offset:2px}
