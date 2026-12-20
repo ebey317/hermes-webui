@@ -1579,6 +1579,50 @@ def with_app_note(msg_text):
     return _APP_NOTE + msg_text if isinstance(msg_text, str) and msg_text else msg_text
 
 
+# The Common AI "digital relative" voice (B2, 2026-12-20). OFF unless the flag
+# file exists, so the owner's own Sensei chats are never changed. The text is the
+# approved soul, kept in its own profile folder (not the owner's default one).
+RELATIVE_SOUL_FLAG = ".master_ai_relative_soul_on"
+RELATIVE_SOUL_FILE = (".master_ai_profiles", "relative", "soul.md")
+RELATIVE_SOUL_MAX_CHARS = 4000  # the cap Sensei puts on its own soul.md
+
+
+def _home_dir():
+    import pwd
+    from pathlib import Path
+
+    try:
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (KeyError, OSError):
+        return Path.home()
+
+
+def relative_soul_text() -> str:
+    """The relative's soul, or "" when the voice is off, the file is missing or
+    empty. A "]" inside it becomes ")" so the one bracketed block stays one
+    block for the sidebar. Never raises."""
+    try:
+        home = _home_dir()
+        if not (home / RELATIVE_SOUL_FLAG).exists():
+            return ""
+        text = home.joinpath(*RELATIVE_SOUL_FILE).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return text.strip()[:RELATIVE_SOUL_MAX_CHARS].replace("]", ")")
+
+
+def with_relative_soul(msg_text):
+    """Put the relative's voice in front of the message when it is switched on.
+    Never raises; off, or non-text, passes the message through unchanged."""
+    soul = relative_soul_text()
+    if not soul or not isinstance(msg_text, str) or not msg_text:
+        return msg_text
+    return (
+        "[COMMON AI VOICE: who you are and how you speak in this chat. "
+        "Follow it in every reply.\n" + soul + "]\n\n" + msg_text
+    )
+
+
 def with_mode_prefix(msg_text, mode=None):
     """Tell Sensei which mode the app is in. Auto adds nothing; never raises."""
     try:
@@ -1612,7 +1656,7 @@ def run_sensei_streaming(
     apply_sensei_model_pick(model)
     adapter.start_run(
         session_id=session_id,
-        msg=with_app_note(with_mode_prefix(msg_text)),
+        msg=with_relative_soul(with_app_note(with_mode_prefix(msg_text))),
         model=model,
         model_provider=model_provider,
         workspace=workspace,
