@@ -2479,6 +2479,13 @@ document.addEventListener('keydown',async e=>{
     const isText=t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable);
     if(isText) return;
     e.preventDefault();
+    // Box 7: Ctrl+K opens the command palette (new chat, switch model,
+    // switch mode, open settings, focus composer). The old new-chat
+    // behaviour stays as the palette's first action and as the fallback
+    // here if the palette module did not load.
+    if(window.CommandPalette&&typeof window.CommandPalette.toggle==='function'){
+      window.CommandPalette.toggle();return;
+    }
     // If the current session has no messages AND nothing is in flight, just focus
     // the composer rather than creating another empty session that will clutter
     // the sidebar list (#1171). See the matching guard in $('btnNewChat').onclick
