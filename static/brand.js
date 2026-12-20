@@ -83,33 +83,38 @@
   if (typeof document !== 'undefined') syncBackend();
 
 
-  // Plan / Review / Auto pills in the composer. The choice lives on the server
-  // (~/.master_ai_mode) so the CLI and every tab agree.
+  // Plan / Review / Auto: one button in the composer showing the current
+  // mode; a click moves to the next one, like Shift+Tab in the CLI
+  // (2026-12-19, Lijah: three pills took too much room). The choice lives
+  // on the server (~/.master_ai_mode) so the CLI and every tab agree.
+  var MODE_ORDER = ['plan', 'review', 'auto'];
+  var MODE_LABEL = { plan: 'Plan', review: 'Review', auto: 'Auto' };
   var MODE_HINT = {
     plan: 'Plan: Sensei writes a plan and waits for your go-ahead',
     review: 'Review: Sensei asks before changing anything',
     auto: 'Auto: Sensei just does the work'
   };
+  function nextMode(mode) {
+    var i = MODE_ORDER.indexOf(mode);
+    return MODE_ORDER[(i + 1) % MODE_ORDER.length];
+  }
   function initModePills() {
     if (typeof document === 'undefined') return;
     var host = document.querySelector('.composer-left');
     if (!host || document.getElementById('modePills')) return;
     var wrap = document.createElement('div');
     wrap.id = 'modePills';
-    wrap.className = 'mode-pills';
-    wrap.setAttribute('role', 'radiogroup');
-    wrap.setAttribute('aria-label', 'Work mode');
-    ['plan', 'review', 'auto'].forEach(function (m) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'mode-pill';
-      b.dataset.mode = m;
-      b.title = MODE_HINT[m];
-      b.setAttribute('role', 'radio');
-      b.textContent = m.charAt(0).toUpperCase() + m.slice(1);
-      b.addEventListener('click', function () { pick(m); });
-      wrap.appendChild(b);
-    });
+    wrap.className = 'mode-toggle';
+    wrap.style.display = 'inline-flex';
+    wrap.style.alignItems = 'center';
+    wrap.style.marginRight = '6px';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'modeToggle';
+    btn.className = 'mode-pill active';
+    var current = 'auto';
+    btn.addEventListener('click', function () { pick(nextMode(current)); });
+    wrap.appendChild(btn);
     var mdl = document.createElement('span');
     mdl.id = 'modeModel';
     mdl.className = 'mode-model';
@@ -121,17 +126,19 @@
     var div = host.querySelector('.composer-divider');
     host.insertBefore(wrap, div ? div.nextSibling : host.firstChild);
     function paint(mode) {
-      Array.prototype.forEach.call(wrap.querySelectorAll('.mode-pill'), function (b) {
-        var on = b.dataset.mode === mode;
-        b.classList.toggle('active', on);
-        b.setAttribute('aria-checked', on ? 'true' : 'false');
-      });
+      if (!MODE_LABEL[mode]) mode = 'auto';
+      current = mode;
+      btn.dataset.mode = mode;
+      btn.textContent = MODE_LABEL[mode];
+      btn.title = MODE_HINT[mode] + '. Click for ' + MODE_LABEL[nextMode(mode)] + '.';
+      btn.setAttribute('aria-label', 'Work mode: ' + MODE_LABEL[mode] + '. Click for ' + MODE_LABEL[nextMode(mode)] + '.');
     }
     function pick(m) {
       paint(m);
       fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: m }) })
         .then(function (r) { return r.json(); }).then(function (d) { if (d && d.mode) paint(d.mode); }).catch(function () {});
     }
+    paint('auto');
     fetch('/api/mode').then(function (r) { return r.json(); }).then(function (d) { paint((d && d.mode) || 'auto'); }).catch(function () { paint('auto'); });
   }
   if (typeof document !== 'undefined') {
