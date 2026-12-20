@@ -318,18 +318,14 @@ class TestReasoningCommand:
                 f"hermes_constants.parse_reasoning_effort)"
             )
 
-    def test_reasoning_subargs_match_cli_levels(self):
-        """Autocomplete subArgs must expose every CLI effort level + show/hide."""
+    def test_reasoning_subargs_are_show_hide_only(self):
+        """2026-12-19 (Lijah): the effort levels live in the reasoning picker
+        that /reasoning opens, not as nine separate slash suggestions. Typed
+        /reasoning <level> still works through cmdReasoning."""
         src = read('static/commands.js')
         m = re.search(r"\{name:'reasoning'[^}]*\}", src, re.DOTALL)
         assert m, "reasoning COMMANDS entry not found"
-        entry = m.group(0)
-        for suggestion in (
-            'show', 'hide', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
-        ):
-            assert f"'{suggestion}'" in entry, (
-                f"reasoning subArgs must include '{suggestion}' for CLI parity"
-            )
+        assert "subArgs:['show','hide']" in m.group(0)
 
 
 # ── api/config.py — reasoning helpers ────────────────────────────────────────
