@@ -30,7 +30,7 @@ const COMMANDS=[
   {name:'background',desc:t('cmd_background'),fn:cmdBackground,arg:'prompt',  noEcho:true},
   {name:'status',    desc:t('cmd_status'),   fn:cmdStatus},
   {name:'voice',     desc:t('cmd_voice'),    fn:cmdVoice,     noEcho:true},
-  {name:'reasoning', desc:t('cmd_reasoning'), fn:cmdReasoning, arg:'show|hide|none|minimal|low|medium|high|xhigh|max', subArgs:['show','hide','none','minimal','low','medium','high','xhigh','max'], noEcho:true},
+  {name:'reasoning', desc:t('cmd_reasoning'), fn:cmdReasoning, arg:'show|hide', subArgs:['show','hide'], noEcho:true},
   {name:'yolo', desc:t('cmd_yolo'), fn:cmdYolo, noEcho:true},
   {name:'branch', desc:t('cmd_branch'), fn:cmdBranch, arg:'[name]', noEcho:true},
 ];
@@ -1879,6 +1879,14 @@ function cmdReasoning(args){
     const eff=(st && st.reasoning_effort)||'default';
     return BRAIN+' Reasoning effort: '+eff+' \u00B7 display: '+vis
       +'  |  /reasoning show|hide|none|minimal|low|medium|high|xhigh|max';
+  }
+  if(!arg && typeof toggleReasoningDropdown==='function'){
+    // 2026-12-19 (Lijah): /reasoning opens the same picker as the chip,
+    // with the levels and what each does, instead of listing them as
+    // separate slash options.
+    const dd=document.getElementById('composerReasoningDropdown');
+    if(dd && !dd.classList.contains('open')) toggleReasoningDropdown();
+    if(dd) return true;
   }
   if(!arg){
     // Status — read from the same config.yaml keys the CLI uses.

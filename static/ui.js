@@ -5412,8 +5412,10 @@ function toggleReasoningDropdown(){
   closeModelDropdown();
   if(typeof closeToolsetsDropdown==='function') closeToolsetsDropdown();
   _highlightReasoningOption(_currentReasoningEffort);
+  _decorateReasoningOptions(dd);
   dd.classList.add('open');
   _positionReasoningDropdown();
+  _reasoningMenuKeysOn(dd);
   chip.classList.add('active');
   const mobileAction=$('composerMobileReasoningAction');
   if(mobileAction) mobileAction.classList.add('active');
@@ -5442,6 +5444,76 @@ function closeReasoningDropdown(){
   if(dd) dd.classList.remove('open');
   if(chip) chip.classList.remove('active');
   if(mobileAction) mobileAction.classList.remove('active');
+  _reasoningMenuKeysOff();
+}
+
+// 2026-12-19 (Lijah): each reasoning level says what it does right in the
+// menu (no hover box that lands on another screen), and the menu works from
+// the keyboard: Up/Down move, Enter or Right picks, Esc closes.
+const REASONING_LEVEL_HINTS={
+  '':'Use the model\'s own setting',
+  none:'Answer right away, no thinking',
+  minimal:'A quick look before answering',
+  low:'Light thinking, fast replies',
+  medium:'Balanced, good for most chats',
+  high:'Thinks longer on hard problems',
+  xhigh:'Deep thinking, slower, costs more',
+  max:'Thinks as long as it needs, slowest'
+};
+function _decorateReasoningOptions(dd){
+  if(!dd) return;
+  dd.style.minWidth='250px';
+  dd.querySelectorAll('.reasoning-option').forEach(function(opt){
+    if(opt.querySelector('.reasoning-option-hint')) return;
+    const hint=REASONING_LEVEL_HINTS[opt.dataset.effort||''];
+    if(!hint) return;
+    const label=document.createElement('span');
+    label.className='reasoning-option-label';
+    label.style.display='block';
+    label.textContent=opt.textContent;
+    const sub=document.createElement('span');
+    sub.className='reasoning-option-hint';
+    sub.style.cssText='display:block;font-size:11px;opacity:.65;margin-top:2px;white-space:normal';
+    sub.textContent=hint;
+    opt.textContent='';
+    opt.appendChild(label);
+    opt.appendChild(sub);
+  });
+}
+let _reasoningKeyHandler=null;
+function _reasoningMenuKeysOn(dd){
+  _reasoningMenuKeysOff();
+  const opts=function(){return Array.prototype.slice.call(dd.querySelectorAll('.reasoning-option'));};
+  let idx=opts().findIndex(function(o){return o.classList.contains('selected');});
+  if(idx<0) idx=0;
+  function mark(){
+    opts().forEach(function(o,i){
+      const on=i===idx;
+      o.classList.toggle('kbd-active',on);
+      o.style.outline=on?'1px solid var(--accent, #d4a72c)':'';
+      if(on&&o.scrollIntoView) o.scrollIntoView({block:'nearest'});
+    });
+  }
+  mark();
+  _reasoningKeyHandler=function(e){
+    if(!dd.classList.contains('open')) return;
+    const list=opts();
+    if(!list.length) return;
+    if(e.key==='ArrowDown'){idx=(idx+1)%list.length;mark();}
+    else if(e.key==='ArrowUp'){idx=(idx-1+list.length)%list.length;mark();}
+    else if(e.key==='Enter'||e.key==='ArrowRight'){list[idx].click();}
+    else if(e.key==='Escape'){closeReasoningDropdown();}
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  document.addEventListener('keydown',_reasoningKeyHandler,true);
+}
+function _reasoningMenuKeysOff(){
+  if(_reasoningKeyHandler) document.removeEventListener('keydown',_reasoningKeyHandler,true);
+  _reasoningKeyHandler=null;
+  const dd=document.getElementById('composerReasoningDropdown');
+  if(dd) dd.querySelectorAll('.reasoning-option').forEach(function(o){o.classList.remove('kbd-active');o.style.outline='';});
 }
 
 document.addEventListener('click',function(e){
