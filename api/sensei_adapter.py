@@ -593,7 +593,8 @@ class SenseiChatAdapter:
                 STREAM_PARTIAL_TEXT.setdefault(stream_id, "")
         except Exception:
             pass
-        put = self._put_factory(stream_id)
+        self._tool_records = []
+        put = _recording_put(self._put_factory(stream_id), self._tool_records)
 
         def emit(event, data):
             try:
@@ -609,6 +610,7 @@ class SenseiChatAdapter:
                 session_id,
                 "\n\n".join(r for r in self._replies if r),
                 model=self._answering_model,
+                tool_calls=self._tool_records,
             )
         except _StreamGone:
             logger.debug("sensei adapter: stream %s gone, stopping", stream_id)
@@ -1169,10 +1171,13 @@ class SenseiChatAdapter:
                 "\n\n".join(r for r in self._replies if r),
                 model=getattr(self, "_answering_model", "")
                 or str(translator.model or result.get("model") or ""),
+                tool_calls=getattr(self, "_tool_records", None),
             )
+            _done_session = get_session(session_id)
             session_payload = redact_session_data(
                 _session_payload_with_full_messages(
-                    get_session(session_id), tool_calls=[]
+                    _done_session,
+                    tool_calls=list(getattr(_done_session, "tool_calls", None) or []),
                 )
             )
         except Exception:
@@ -1215,7 +1220,52 @@ class _CancelRequested(Exception):
     pass
 
 
-def persist_sensei_turn(session_id: str, reply: str, model: str = "") -> bool:
+def _recording_put(put, records: list):
+    """Pass every event on, and keep a saved-chat summary of each tool card.
+
+    Sensei's tool steps reached the page live, but only the reply text was
+    saved, so the cards vanished when the turn settled and never came back
+    after a reload (2026-12-19). Records use the same shape the bundled
+    agent saves in session.tool_calls: name, tid, args, snippet.
+    """
+    from api.streaming import _tool_result_snippet, _truncate_tool_args
+
+    by_tid: dict = {}
+
+    def recording(event, data):
+        try:
+            if event == "tool" and isinstance(data, dict):
+                tid = str(data.get("tid") or "")
+                if tid and tid not in by_tid:
+                    rec = {
+                        "name": str(data.get("name") or "action"),
+                        "tid": tid,
+                        "args": _truncate_tool_args(
+                            data.get("args") if isinstance(data.get("args"), dict) else {}
+                        ),
+                        "snippet": _tool_result_snippet(str(data.get("preview") or "")),
+                    }
+                    by_tid[tid] = rec
+                    records.append(rec)
+            elif event == "tool_complete" and isinstance(data, dict):
+                rec = by_tid.get(str(data.get("tid") or ""))
+                if rec is not None:
+                    result = data.get("result")
+                    if result not in (None, ""):
+                        text = result if isinstance(result, str) else json.dumps(result, default=str)
+                        rec["snippet"] = _tool_result_snippet(text)
+                    if data.get("is_error"):
+                        rec["is_error"] = True
+        except Exception:
+            logger.debug("sensei adapter: tool record failed", exc_info=True)
+        return put(event, data)
+
+    return recording
+
+
+def persist_sensei_turn(
+    session_id: str, reply: str, model: str = "", tool_calls=None
+) -> bool:
     """Save Sensei's reply into the chat and clear the running state.
 
     Without this the reply streamed to the screen but was never stored, so
@@ -1247,6 +1297,11 @@ def persist_sensei_turn(session_id: str, reply: str, model: str = "") -> bool:
         if model:
             message["model"] = model  # the model that really answered, not the pick
         s.messages.append(message)
+    if tool_calls:
+        idx = len(s.messages) - 1
+        known = {tc.get("tid") for tc in (s.tool_calls or []) if isinstance(tc, dict)}
+        fresh = [dict(tc, assistant_msg_idx=idx) for tc in tool_calls if tc.get("tid") not in known]
+        s.tool_calls = list(s.tool_calls or []) + fresh
     s.save()
     return True
 

@@ -1223,3 +1223,45 @@ def test_each_message_carries_the_saved_conversation(sensei_server, fake):
         {"role": "assistant", "content": "Nice name."},
     ]
     assert bodies[1]["prompt"].endswith("What is my dog called?")
+
+
+def test_tool_cards_are_saved_with_the_reply(sensei_server, fake):
+    """2026-12-19: Sensei's tool steps showed live, but only the reply text
+    was saved, so the cards vanished when the turn ended and after a reload.
+    The finished chat now carries them in session.tool_calls, tied to the
+    reply they belong to, the same shape the bundled agent saves."""
+    base = sensei_server
+    sid = make_session(base)
+    script = [
+        ("RUN_STARTED", {"runId": "r-tc", "ts": "t"}),
+        ("TOOL_CALL_START", {"toolCallId": "tc-keep", "toolCallName": "RUN"}),
+        (
+            "TOOL_CALL_ARGS",
+            {"toolCallId": "tc-keep",
+             "args": {"id": "a-keep", "kind": "RUN", "target": "ls ~/workspace",
+                      "status": "planned", "executed": False}},
+        ),
+        ("TOOL_CALL_RESULT", {"toolCallId": "tc-keep", "result": "notes.md\nplans"}),
+        ("TEXT_MESSAGE_CONTENT", {"messageId": "m-tc", "delta": "Two items."}),
+        (
+            "RUN_FINISHED",
+            {"runId": "r-tc", "route": "local", "model": "sensei-test", "latency_ms": 5,
+             "turn_id": "t-tc", "done": True},
+        ),
+    ]
+    _, events = run_script(base, fake, sid, "list my workspace", script)
+    done = events_of(events, "done")[-1]
+    cards = done["session"]["tool_calls"]
+    assert [c["tid"] for c in cards] == ["tc-keep"]
+    card = cards[0]
+    assert card["name"] == "RUN"
+    assert card["args"].get("target") == "ls ~/workspace"
+    assert "notes.md" in card["snippet"]
+    msgs = done["session"]["messages"]
+    assert msgs[card["assistant_msg_idx"]]["role"] == "assistant"
+    assert msgs[card["assistant_msg_idx"]]["content"] == "Two items."
+
+    # a reload of the chat still has the card, once
+    from api.models import get_session
+    saved = get_session(sid)
+    assert [c["tid"] for c in saved.tool_calls] == ["tc-keep"]
