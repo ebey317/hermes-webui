@@ -1,0 +1,71 @@
+/* Today's briefs: small card stack on the home (welcome) view.
+   Variables follow the fork's theme (see checklist.css). */
+.today-briefs {
+  max-width: 720px;
+  margin: 18px auto 0;
+  text-align: left;
+}
+.today-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted, #888);
+  margin: 0 0 8px 4px;
+}
+.today-card {
+  border: 1px solid var(--border, #3a3b4a);
+  border-radius: 10px;
+  background: var(--bg-elev, #22232f);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+.today-kind {
+  font-size: 11px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--accent, #7c8cff);
+  margin-bottom: 4px;
+}
+.today-headline {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.today-item {
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 4px 0;
+}
+.today-link {
+  color: var(--accent, #7c8cff);
+  text-decoration: none;
+}
+.today-link:hover { text-decoration: underline; }
+.today-source {
+  display: block;
+  font-size: 11px;
+  color: var(--muted, #888);
+  margin-top: 1px;
+  word-break: break-all;
+}
+.today-more {
+  margin-top: 8px;
+  font-size: 12px;
+  background: none;
+  border: 1px solid var(--border, #3a3b4a);
+  color: var(--muted, #aaa);
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.today-more:hover {
+  color: var(--text, #fff);
+  border-color: var(--muted, #555);
+}
+.today-empty {
+  font-size: 13px;
+  color: var(--muted, #888);
+  padding: 6px 4px;
+}
+@media (max-width: 640px) {
+  .today-briefs { margin: 12px 12px 0; }
+}
