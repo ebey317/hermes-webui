@@ -1262,6 +1262,6 @@ def test_tool_cards_are_saved_with_the_reply(sensei_server, fake):
     assert msgs[card["assistant_msg_idx"]]["content"] == "Two items."
 
     # a reload of the chat still has the card, once
-    from api.models import get_session
-    saved = get_session(sid)
-    assert [c["tid"] for c in saved.tool_calls] == ["tc-keep"]
+    data, status = http_get(base, f"/api/session?session_id={sid}")
+    assert status == 200, data
+    assert [c["tid"] for c in data["session"]["tool_calls"]] == ["tc-keep"]
