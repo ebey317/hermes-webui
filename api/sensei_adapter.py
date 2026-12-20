@@ -119,6 +119,40 @@ def sensei_user_path():
     return _sensei_profile_file("user.md", ".master_ai_user.md")
 
 
+HISTORY_SEND_MAX = 200  # messages; Sensei's server keeps the same number
+
+
+def sensei_history_for(session_id, current_msg: str = "") -> list:
+    """This chat's saved conversation as plain user/assistant turns, sent
+    with each new message (2026-12-19). Sensei's server had only an
+    in-memory copy, lost on every restart and cut at 24 messages, so the
+    model forgot what is still on screen. The chat file the app already
+    saves is the one history; nothing new is written."""
+    try:
+        from api.models import get_session
+
+        messages = list(get_session(session_id).messages or [])
+    except Exception:
+        return []
+    out = []
+    for m in messages:
+        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+            continue
+        content = m.get("content")
+        if isinstance(content, list):
+            content = "\n".join(
+                p.get("text", "")
+                for p in content
+                if isinstance(p, dict) and p.get("type") == "text"
+            )
+        if isinstance(content, str) and content.strip():
+            out.append({"role": m["role"], "content": content})
+    # The message being sent now is not history.
+    if out and out[-1]["role"] == "user" and out[-1]["content"].strip() in (current_msg or ""):
+        out.pop()
+    return out[-HISTORY_SEND_MAX:]
+
+
 def write_sensei_memory(path, content: str) -> None:
     """Replace the memory file, keeping a timestamped copy of what was there."""
     import shutil
@@ -591,7 +625,12 @@ class SenseiChatAdapter:
 
     # -- turn loop ----------------------------------------------------------------
     def _run_turns(self, *, session_id, msg, stream_id, put, emit) -> None:
-        first_body = {"prompt": msg, "session_id": session_id, "source": self.source}
+        first_body = {
+            "prompt": msg,
+            "session_id": session_id,
+            "source": self.source,
+            "history": sensei_history_for(session_id, msg),
+        }
         turn_id: str | None = None
         result: dict | None = None
         for _round in range(MAX_ROUNDS):

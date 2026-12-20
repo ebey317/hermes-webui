@@ -1193,3 +1193,33 @@ def test_server_run_command_gets_a_second_round_so_the_model_can_answer(sensei_s
     assert len(fake.continue_bodies()) == 1
     assert fake.continue_bodies()[0]["action_results"] == []
     assert events_of(events, "done")[-1].get("terminal_reason") != "round_budget_exceeded"
+
+
+def _plain_script(text, n):
+    return [
+        ("RUN_STARTED", {"runId": f"r-{n}", "ts": "t"}),
+        ("TEXT_MESSAGE_START", {"messageId": f"m-{n}", "role": "assistant"}),
+        ("TEXT_MESSAGE_CONTENT", {"messageId": f"m-{n}", "delta": text}),
+        ("TEXT_MESSAGE_END", {"messageId": f"m-{n}"}),
+        (
+            "RUN_FINISHED",
+            {"runId": f"r-{n}", "route": "local", "model": "sensei-test", "latency_ms": 5,
+             "turn_id": f"t-{n}", "done": True, "actions": []},
+        ),
+    ]
+
+
+def test_each_message_carries_the_saved_conversation(sensei_server, fake):
+    """2026-12-19: Sensei's server forgot web chats on restart and after 24
+    messages; the app now sends the chat it saved, so nothing is lost."""
+    base = sensei_server
+    sid = make_session(base)
+    run_script(base, fake, sid, "My dog is called Rex.", _plain_script("Nice name.", 1))
+    run_script(base, fake, sid, "What is my dog called?", _plain_script("Rex.", 2))
+    bodies = fake.agui_bodies()
+    assert bodies[0]["history"] == []
+    assert bodies[1]["history"] == [
+        {"role": "user", "content": "My dog is called Rex."},
+        {"role": "assistant", "content": "Nice name."},
+    ]
+    assert bodies[1]["prompt"].endswith("What is my dog called?")
