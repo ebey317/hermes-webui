@@ -138,6 +138,7 @@
       fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: m }) })
         .then(function (r) { return r.json(); }).then(function (d) { if (d && d.mode) paint(d.mode); }).catch(function () {});
     }
+    document.addEventListener('work-mode-changed', function (e) { if (e && e.detail && e.detail.mode) paint(e.detail.mode); });
     paint('auto');
     fetch('/api/mode').then(function (r) { return r.json(); }).then(function (d) { paint((d && d.mode) || 'auto'); }).catch(function () { paint('auto'); });
   }

@@ -1166,12 +1166,21 @@ class SenseiChatAdapter:
             from api.models import get_session
             from api.streaming import _session_payload_with_full_messages
 
+            _reply_text = "\n\n".join(r for r in self._replies if r)
+            try:
+                _plan_card = plan_card_for_turn(
+                    session_id, _reply_text, getattr(translator, "collected", None)
+                )
+            except Exception:
+                logger.exception("sensei adapter: could not build the plan letter")
+                _plan_card = None
             persist_sensei_turn(
                 session_id,
-                "\n\n".join(r for r in self._replies if r),
+                _reply_text,
                 model=getattr(self, "_answering_model", "")
                 or str(translator.model or result.get("model") or ""),
                 tool_calls=getattr(self, "_tool_records", None),
+                plan_letter=_plan_card,
             )
             _done_session = get_session(session_id)
             session_payload = redact_session_data(
@@ -1263,8 +1272,29 @@ def _recording_put(put, records: list):
     return recording
 
 
+def plan_card_for_turn(session_id: str, reply: str, actions) -> dict | None:
+    """The plain-words plan letter for a Plan-mode turn (None when nothing was
+    only planned). The request is the user's own message for this turn."""
+    from api import plan_letter
+
+    request = ""
+    try:
+        from api.models import get_session
+
+        s = get_session(session_id)
+        request = str(getattr(s, "pending_user_message", "") or "")
+        if not request:
+            for m in reversed(getattr(s, "messages", None) or []):
+                if isinstance(m, dict) and m.get("role") == "user":
+                    request = str(m.get("content") or "")
+                    break
+    except Exception:
+        request = ""
+    return plan_letter.build_card(reply, actions, request)
+
+
 def persist_sensei_turn(
-    session_id: str, reply: str, model: str = "", tool_calls=None
+    session_id: str, reply: str, model: str = "", tool_calls=None, plan_letter=None
 ) -> bool:
     """Save Sensei's reply into the chat and clear the running state.
 
@@ -1296,6 +1326,8 @@ def persist_sensei_turn(
         message = {"role": "assistant", "content": reply, "timestamp": int(_time.time())}
         if model:
             message["model"] = model  # the model that really answered, not the pick
+        if plan_letter:
+            message["plan_letter"] = plan_letter  # drawn as the Go ahead / Edit / Stop card
         s.messages.append(message)
     if tool_calls:
         idx = len(s.messages) - 1

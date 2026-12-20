@@ -33,6 +33,7 @@ global.document = {
   querySelector(sel) { return sel === '.composer-left' ? host : null; },
   getElementById(id) { return els[id] || null; },
   createElement: el,
+  addEventListener() {},
 };
 const posts = [];
 let serverMode = process.argv[3];
