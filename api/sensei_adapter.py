@@ -1584,7 +1584,7 @@ def with_app_note(msg_text):
 # approved soul, kept in its own profile folder (not the owner's default one).
 RELATIVE_SOUL_FLAG = ".master_ai_relative_soul_on"
 RELATIVE_SOUL_FILE = (".master_ai_profiles", "relative", "soul.md")
-RELATIVE_SOUL_MAX_CHARS = 4000  # the cap Sensei puts on its own soul.md
+RELATIVE_SOUL_MAX_CHARS = 6000  # room for the voice plus the safety rules
 
 
 def _home_dir():
