@@ -8,7 +8,7 @@
   var DONE_PREFIX = 'planLetterDecision:';
 
   function decisionKey(idx) {
-    var sid = (window.S && S.session && S.session.session_id) || '';
+    var sid = (typeof S !== 'undefined' && S && S.session && S.session.session_id) || '';
     return DONE_PREFIX + sid + ':' + idx;
   }
   function readDecision(idx) {
@@ -114,15 +114,18 @@
   }
 
   function attachAll() {
-    if (!window.S || !Array.isArray(S.messages)) return;
+    if (typeof S === 'undefined' || !S || !Array.isArray(S.messages)) return;
     var rows = document.querySelectorAll('[data-msg-idx]');
     Array.prototype.forEach.call(rows, function (rowEl) {
       var idx = Number(rowEl.getAttribute('data-msg-idx'));
       var m = S.messages[idx];
       var plan = m && m.plan_letter;
       if (!plan || !plan.letter) return;
-      if (rowEl.querySelector('.plan-letter-card')) return;
-      rowEl.appendChild(buildCard(idx, plan));
+      // The indexed element can be a hidden source segment; the visible reply
+      // lives in the turn wrapper around it, so the card goes there.
+      var host = rowEl.closest('.assistant-turn') || rowEl;
+      if (host.querySelector('.plan-letter-card[data-plan-letter-idx="' + idx + '"]')) return;
+      host.appendChild(buildCard(idx, plan));
     });
   }
 
@@ -141,5 +144,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
   }
-  if (typeof module !== 'undefined') module.exports = { buildCard: buildCard };
+  if (typeof module !== 'undefined') module.exports = { buildCard: buildCard, attachAll: attachAll };
 })();

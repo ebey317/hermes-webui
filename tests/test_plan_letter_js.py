@@ -38,8 +38,8 @@ global.document = { createElement: el, getElementById: id => (id === 'msg' ? msg
 global.Event = function (t) { this.type = t; };
 global.CustomEvent = function (t, o) { this.type = t; this.detail = o && o.detail; };
 global.fetch = (u, o) => { sent.fetch.push([u, o && o.body]); return Promise.resolve({ json: () => Promise.resolve({ mode: 'review' }) }); };
-global.window = global; global.S = { session: { session_id: 'sidA' }, messages: [] };
-global.send = () => { sent.send++; sent.sentText = msg.value; };
+global.window = {}; globalThis.eval('var S = { session: { session_id: "sidA" }, messages: [] }');  // like the page: not a window property
+global.window.send = global.send = () => { sent.send++; sent.sentText = msg.value; };
 const { buildCard } = require(process.argv[1]);
 const plan = { letter: 'Dear Lijah,\nWHAT I\'LL DO\n1. Delete 2020', details: '1. RUN - rm -rf x', steps: ['Delete 2020'] };
 const out = {};
@@ -82,3 +82,32 @@ def test_plan_letter_buttons_behave():
     assert [json.loads(b)["mode"] for _, b in out["goFetch"]] == ["review"]
     assert out["goSent"] == 1 and out["goText"] == "Go ahead with the plan above."
     assert out["modeEvent"] == ["work-mode-changed:review"]
+
+
+ATTACH = r"""
+const store = {};
+global.localStorage = { getItem: () => null, setItem() {} };
+function el(tag) { const e = { tag, children: [], dataset: {}, className: '', _attrs: {}, listeners: {},
+  appendChild(c) { this.children.push(c); return c; }, setAttribute() {}, addEventListener() {}, classList: { add() {} },
+  querySelectorAll() { return []; } };
+  e.querySelector = sel => { const m = /data-plan-letter-idx="(\d+)"/.exec(sel); return e.children.find(c => c.dataset && c.dataset.planLetterIdx === (m && m[1])) || null; };
+  return e; }
+const turn = el('div');                       // the visible turn wrapper
+const hidden = el('div'); hidden.closest = sel => (sel === '.assistant-turn' ? turn : null);
+hidden.getAttribute = () => '1'; hidden.appendChild = () => { throw new Error('card put in the hidden segment'); };
+const plain = el('div'); plain.closest = () => null; plain.getAttribute = () => '0';
+global.document = { createElement: el, readyState: 'complete', addEventListener() {}, getElementById: () => null,
+  querySelectorAll: () => [plain, hidden] };
+global.window = {}; globalThis.eval('var S = { session: { session_id: "s" }, messages: [{ role: "user", content: "x" }, { role: "assistant", content: "y", plan_letter: { letter: "Dear Lijah", details: "", steps: [] } }] }');
+const { attachAll } = require(process.argv[1]);
+attachAll(); attachAll();                    // twice: must not double up
+console.log(JSON.stringify({ cardsInTurn: turn.children.length, plainKids: plain.children.length }));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_card_goes_in_the_visible_turn_once_and_only_for_plan_messages():
+    r = subprocess.run(["node", "-e", ATTACH, str(JS)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout.strip().splitlines()[-1])
+    assert out == {"cardsInTurn": 1, "plainKids": 0}
