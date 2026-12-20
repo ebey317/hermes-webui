@@ -64,9 +64,9 @@ def test_a_huge_soul_is_cut_to_the_cap(home):
 def test_a_soul_with_the_safety_rules_fits_whole(home):
     # The voice plus the Truth and safety rules is about 5,000 characters; the
     # cap must not cut the end off (a cut soul would drop its last rules).
-    _write_soul(home, "y" * 5_100)
+    _write_soul(home, "Z" * 5_100)
     _switch_on(home)
-    assert adapter.with_relative_soul("hi").count("y") == 5_100
+    assert adapter.with_relative_soul("hi").count("Z") == 5_100
 
 
 def test_non_text_and_empty_messages_pass_through(home):
