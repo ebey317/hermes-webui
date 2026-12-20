@@ -36,7 +36,20 @@ def mode_path() -> Path:
     override = str(os.environ.get(PATH_ENV, "") or "").strip()
     if override:
         return Path(override).expanduser()
-    return Path.home() / MODE_FILENAME
+    return _account_home() / MODE_FILENAME
+
+
+def _account_home() -> Path:
+    """The real account home, as the Sensei CLI sees it. The WebUI service
+    runs with HOME pointed at its own app folder, so Path.home() gave the app
+    a private ~/.master_ai_mode the CLI never reads (2026-12-19). Same rule
+    as api.sensei_adapter for Sensei's memory file."""
+    try:
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, OSError):
+        return Path.home()
 
 
 def normalize(value) -> str | None:

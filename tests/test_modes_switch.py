@@ -70,3 +70,26 @@ def test_update_round_trip(mode_mod):
     assert mode_mod.update({"mode": "auto"})["mode"] == "auto"
     with pytest.raises(ValueError):
         mode_mod.update({"mode": None})
+
+
+def test_redirected_home_still_uses_the_account_mode_file(tmp_path, monkeypatch):
+    """2026-12-19: the WebUI service runs with HOME set to its own app
+    folder; the mode must still live in the account home the CLI reads."""
+    import pwd
+    from types import SimpleNamespace
+
+    from api import mode_state
+
+    account = tmp_path / "account"
+    account.mkdir()
+    app_home = tmp_path / "app_home"
+    app_home.mkdir()
+    monkeypatch.delenv("MASTER_AI_MODE_FILE", raising=False)
+    monkeypatch.delenv("MASTER_AI_MODE", raising=False)
+    monkeypatch.setenv("HOME", str(app_home))
+    monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(account)))
+    (account / ".master_ai_mode").write_text("review\n")  # what the CLI saved
+    assert mode_state.get_mode() == "review"
+    mode_state.set_mode("plan")
+    assert (account / ".master_ai_mode").read_text().strip() == "plan"
+    assert not (app_home / ".master_ai_mode").exists()
