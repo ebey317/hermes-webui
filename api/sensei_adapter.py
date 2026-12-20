@@ -1587,6 +1587,16 @@ RELATIVE_SOUL_FILE = (".master_ai_profiles", "relative", "soul.md")
 RELATIVE_SOUL_MAX_CHARS = 6000  # room for the voice plus the safety rules
 
 
+# This chat is a conversation with a person, not a task on the host computer. A
+# customer's chat must never search the host's folders or show raw commands.
+RELATIVE_CONVERSATION_RULE = (
+    "This chat is a conversation with a person, not a computer task. Answer from "
+    "what they tell you or paste. Never search this computer's folders, open files "
+    "or run commands unless they give an exact file path and ask you to open it. "
+    "If you need something (a letter, a number, a date), ask them to type or paste it."
+)
+
+
 def _home_dir():
     import pwd
     from pathlib import Path
@@ -1617,9 +1627,22 @@ def with_relative_soul(msg_text):
     soul = relative_soul_text()
     if not soul or not isinstance(msg_text, str) or not msg_text:
         return msg_text
+    name = ""
+    try:
+        from api.first_run import person_name
+
+        name = person_name()
+    except Exception:
+        name = ""
+    about = (
+        f"\nThe person's name is {name}. Use it warmly now and then, not in every reply."
+        if name
+        else ""
+    )
     return (
         "[COMMON AI VOICE: who you are and how you speak in this chat. "
-        "Follow it in every reply.\n" + soul + "]\n\n" + msg_text
+        "Follow it in every reply.\n" + soul + about + "\n" + RELATIVE_CONVERSATION_RULE
+        + "]\n\n" + msg_text
     )
 
 

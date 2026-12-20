@@ -55,10 +55,10 @@ def test_an_empty_soul_file_changes_nothing(home):
 
 
 def test_a_huge_soul_is_cut_to_the_cap(home):
-    _write_soul(home, "x" * 10_000)
+    _write_soul(home, "Q" * 10_000)
     _switch_on(home)
     out = adapter.with_relative_soul("hi")
-    assert out.count("x") == adapter.RELATIVE_SOUL_MAX_CHARS
+    assert out.count("Q") == adapter.RELATIVE_SOUL_MAX_CHARS
 
 
 def test_a_soul_with_the_safety_rules_fits_whole(home):
@@ -83,3 +83,14 @@ def test_the_sidebar_shows_only_the_persons_words(home):
     sent = adapter.with_relative_soul(adapter.with_app_note("what do I do about this letter"))
     saved = "[API REQUEST] source: webui\n[USER PROMPT]\n" + sent
     assert sensei_chat._api_ask(saved) == "what do I do about this letter"
+
+
+def test_the_block_tells_the_model_this_is_a_conversation_not_a_file_task(home):
+    # Intentional generated interface: the final text delivered to Sensei. The
+    # behaviour it guards (no search of the host's folders for a customer's
+    # letter) is checked live in the handoff, not here.
+    _write_soul(home)
+    _switch_on(home)
+    out = adapter.with_relative_soul("I have a letter about a late fee")
+    assert adapter.RELATIVE_CONVERSATION_RULE in out
+    assert out.index(adapter.RELATIVE_CONVERSATION_RULE) < out.index("]\n\nI have a letter")

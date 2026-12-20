@@ -13926,6 +13926,11 @@ def handle_get(handler, parsed) -> bool:
 
         return j(handler, {"mode": get_mode()})
 
+    if parsed.path == "/api/first-run":
+        from api.first_run import status as _first_run_status
+
+        return j(handler, _first_run_status())
+
     if parsed.path == "/api/settings":
         settings = load_settings()
         from api.sensei_adapter import sensei_backend_enabled as _sb_settings
@@ -16755,6 +16760,14 @@ def handle_post(handler, parsed) -> bool:
 
         try:
             return j(handler, {"mode": set_mode(body.get("mode"))})
+        except ValueError as e:
+            return bad(handler, str(e))
+
+    if parsed.path == "/api/first-run":
+        from api.first_run import save as _first_run_save
+
+        try:
+            return j(handler, _first_run_save(body.get("name"), body.get("ask")))
         except ValueError as e:
             return bad(handler, str(e))
 
