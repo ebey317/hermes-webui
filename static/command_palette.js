@@ -29,12 +29,16 @@
     });
   }
 
+  /* Real DOM: `children` is a live HTMLCollection whose length is read-only,
+     so assigning to it throws in strict mode (an empty list on first open
+     used to land there, and the palette opened with no commands). Remove
+     nodes one by one; only a plain-array fake page gets its array emptied. */
   function clearChildren(node) {
-    if (typeof node.removeChild === 'function' && node.firstChild) {
+    if (typeof node.removeChild === 'function' && 'firstChild' in node) {
       while (node.firstChild) node.removeChild(node.firstChild);
-    } else if (node.children && typeof node.children.length === 'number') {
-      node.children.length = 0;
+      return;
     }
+    if (Array.isArray(node.children)) node.children.length = 0;
   }
 
   function elementChildren(node) {

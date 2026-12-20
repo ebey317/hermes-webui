@@ -296,3 +296,71 @@ def test_palette_wired_and_text_only():
 def test_ctrl_k_opens_the_palette_not_a_new_chat():
     boot = (ROOT / "static" / "boot.js").read_text(encoding="utf-8")
     assert "CommandPalette" in boot
+
+
+REAL_DOM_HARNESS = r"""
+'use strict';
+// A page shaped like a real browser: `children` is a collection whose
+// length has only a getter (HTMLCollection), and nodes clear through
+// removeChild/firstChild. Assigning children.length throws here, as it
+// does in Chrome and Firefox in strict code.
+function el(tag) {
+  const kids = [];
+  const attrs = {};
+  const e = {
+    tagName: tag.toUpperCase(), className: '', id: '', textContent: '', type: '',
+    style: {}, listeners: {}, parentNode: null,
+    get firstChild() { return kids[0] || null; },
+    get children() {
+      const c = {};
+      kids.forEach((k, i) => { c[i] = k; });
+      Object.defineProperty(c, 'length', { get() { return kids.length; } });
+      return c;
+    },
+    appendChild(c) { kids.push(c); c.parentNode = e; return c; },
+    removeChild(c) { const i = kids.indexOf(c); if (i >= 0) kids.splice(i, 1); c.parentNode = null; return c; },
+    remove() { if (e.parentNode) e.parentNode.removeChild(e); },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k]; },
+    removeAttribute(k) { delete attrs[k]; },
+    addEventListener(t, f) { (e.listeners[t] = e.listeners[t] || []).push(f); },
+    focus() { doc.activeElement = e; },
+    _kids: kids,
+  };
+  return e;
+}
+const doc = { activeElement: null, body: el('body'), createElement: (t) => el(t) };
+const mod = require(process.argv[2]);
+const pal = mod.createPalette({ document: doc, hooks: {} });
+const out = {};
+try { pal.open(); out.error = null; } catch (err) { out.error = String(err); }
+const panel = doc.body._kids.find((k) => k.className === 'cmd-palette');
+const list = panel && panel._kids.find((k) => k.className === 'cmd-list');
+out.options = list ? list._kids.filter((k) => k.className === 'cmd-option').length : -1;
+out.inputFocused = !!(panel && doc.activeElement === panel._kids.find((k) => k.className === 'cmd-input'));
+// filtering re-renders over a non-empty list too
+const input = panel && panel._kids.find((k) => k.className === 'cmd-input');
+if (input) { input.value = 'review'; (input.listeners.input || []).forEach((f) => f({})); }
+out.afterFilter = list ? list._kids.filter((k) => k.className === 'cmd-option').length : -1;
+console.log(JSON.stringify(out));
+"""
+
+
+def test_palette_lists_its_commands_on_a_real_browser_dom(tmp_path):
+    # Regression (found live on 18143, 2026-12-20): Ctrl+K opened an EMPTY box.
+    # clearChildren() assigned children.length = 0 on the new empty list; a real
+    # HTMLCollection's length is read-only, so strict mode threw inside open().
+    # Oracle: the palette's own action list - seven commands with no filter,
+    # one command for the filter "review" (only "Switch to Review mode" has it
+    # in its label or hint), so re-rendering over a full list clears it.
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    h = tmp_path / "real_dom.js"
+    h.write_text(REAL_DOM_HARNESS)
+    r = subprocess.run(["node", str(h), str(JS)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    assert got["error"] is None, got
+    assert got["options"] == 7, got
+    assert got["inputFocused"] is True, got
+    assert got["afterFilter"] == 1, got
