@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Plan checklist demo</title>
+<style>
+html,body{margin:0;padding:0;height:100%;overflow:hidden}
+iframe{border:0;width:100vw;height:100vh;display:block}
+</style>
+</head>
+<body>
+<iframe id="app" src="/session/1fb561fe4629"></iframe>
+<script>
+(function(){
+  var f=document.getElementById('app');
+  function inject(){
+    var w=f.contentWindow;
+    if(!w){return;}
+    w.S=w.S||{};
+    w.S.todos=[
+      {id:'t1',content:'Draft the plan letter',status:'completed'},
+      {id:'t2',content:'Wire the checklist panel',status:'in_progress'},
+      {id:'t3',content:'Take desktop and phone screenshots',status:'pending'}
+    ];
+    w.S.todoStateMeta={ts:Date.now(),version:1};
+    if(typeof w.applyPlanChecklistPreference==='function'){w.applyPlanChecklistPreference();}
+    if(typeof w.toggleChecklistPanel==='function'){w.toggleChecklistPanel();}
+  }
+  f.addEventListener('load',function(){setTimeout(inject,2500);});
+  setTimeout(inject,6000);
+})();
+</script>
+</body>
+</html>

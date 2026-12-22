@@ -1,0 +1,89 @@
+/* Provider key area in the model picker: name + state + one masked box. */
+.pk-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+} /* end pk-row */
+
+.pk-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+} /* end pk-head */
+
+.pk-name {
+  font-weight: 600;
+  font-size: 13px;
+} /* end pk-name */
+
+.pk-state {
+  font-size: 11px;
+  opacity: 0.75;
+} /* end pk-state */
+
+.pk-models {
+  font-size: 11px;
+  opacity: 0.65;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+} /* end pk-models */
+
+.pk-save {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+} /* end pk-save */
+
+/* The masked password box. Tail of any value is never rendered. */
+.pk-key,
+.provider-key {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--code-bg);
+  color: inherit;
+  font-size: 12px;
+  letter-spacing: 2px;
+} /* end pk-key */
+
+.pk-save-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+} /* end pk-save-btn */
+
+.pk-save-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+} /* end disabled */
+
+.pk-empty {
+  padding: 10px;
+  font-size: 12px;
+  opacity: 0.7;
+} /* end pk-empty */
+/* The key list lives with the model picker: hidden until the picker is open,
+   then a scrollable side card. It used to sit in the page and cover the chat. */
+.provider-keys-panel { display: none; }
+.model-dropdown.open ~ .provider-keys-panel {
+  display: block;
+  position: fixed;
+  right: 16px;
+  bottom: 96px;
+  width: min(360px, calc(100vw - 32px));
+  max-height: 60vh;
+  overflow: auto;
+  z-index: 191;
+  background: var(--bg-elev, #1e1f2b);
+  border: 1px solid var(--border, #3a3b4a);
+  border-radius: 12px;
+} /* end provider panel when picker open */
