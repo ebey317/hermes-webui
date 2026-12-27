@@ -2947,6 +2947,79 @@ from api.config import (
     PENDING_BG_TASK_COMPLETIONS,
     _parse_provider_qualified_model_id,
 )
+
+
+def prewarm_session_list_cache() -> None:
+    """Prime the route-level session-list cache used by /api/sessions.
+
+    Called once at server startup in a daemon thread. The first sidebar poll
+    then hits a warm cache instead of blocking on the expensive CLI/WebUI
+    session merge.
+    """
+    try:
+        from api.config import load_settings
+        import api.profiles as profiles_api
+
+        settings = load_settings()
+        show_cli_sessions = bool(settings.get("show_cli_sessions"))
+        show_claude_code_sessions = bool(settings.get("show_claude_code_sessions"))
+        show_previous_messaging_sessions = bool(settings.get("show_previous_messaging_sessions"))
+        show_cron_sessions = bool(settings.get("show_cron_sessions"))
+        show_webhook_sessions = bool(settings.get("show_webhook_sessions"))
+        show_kanban_sessions = bool(settings.get("show_kanban_sessions"))
+        agent_session_source_filter = settings.get("agent_session_source_filter")
+        active_profile = profiles_api.get_active_profile_name()
+
+        key = _session_list_cache_key(
+            active_profile=active_profile,
+            all_profiles=False,
+            show_cli_sessions=show_cli_sessions,
+            show_claude_code_sessions=show_claude_code_sessions,
+            show_previous_messaging_sessions=show_previous_messaging_sessions,
+            show_cron_sessions=show_cron_sessions,
+            include_archived=False,
+            exclude_hidden=True,
+            visible_only=True,
+            show_webhook_sessions=show_webhook_sessions,
+            show_kanban_sessions=show_kanban_sessions,
+            source_filter=agent_session_source_filter,
+            sidebar_source="webui",
+            archived_limit=None,
+            archived_offset=0,
+        )
+        stamp = _session_list_cache_invalidation_stamp(key)
+        payload = _build_session_list_cache_payload(
+            active_profile=active_profile,
+            all_profiles=False,
+            show_cli_sessions=show_cli_sessions,
+            show_claude_code_sessions=show_claude_code_sessions,
+            show_previous_messaging_sessions=show_previous_messaging_sessions,
+            show_cron_sessions=show_cron_sessions,
+            include_archived=False,
+            exclude_hidden=True,
+            visible_only=True,
+            show_webhook_sessions=show_webhook_sessions,
+            show_kanban_sessions=show_kanban_sessions,
+            source_filter=agent_session_source_filter,
+            sidebar_source="webui",
+            archived_limit=None,
+            archived_offset=0,
+        )
+        _session_list_cache_set(key, payload, expected_invalidation_stamp=stamp)
+        logger.debug("Pre-warmed /api/sessions cache")
+    except Exception:
+        logger.debug("Failed to pre-warm /api/sessions cache", exc_info=True)
+
+
+def start_session_prewarm_thread() -> None:
+    """Start the one-shot session-list pre-warm in a daemon thread."""
+    threading.Thread(
+        target=prewarm_session_list_cache,
+        name="webui-prewarm-sessions",
+        daemon=True,
+    ).start()
+
+
 from api import config as api_config
 from api.helpers import (
     require,
@@ -13786,6 +13859,12 @@ def handle_get(handler, parsed) -> bool:
 
     if parsed.path == "/health":
         return _handle_health(handler, parsed)
+
+    if parsed.path == "/api/health":
+        payload = build_agent_health_payload()
+        payload["gateway_chat"] = gateway_chat_config_status()
+        j(handler, payload)
+        return True
 
     if parsed.path == "/api/health/agent":
         payload = build_agent_health_payload()

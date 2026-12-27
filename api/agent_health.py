@@ -26,6 +26,7 @@ import importlib
 import inspect
 import json
 import os
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -171,7 +172,29 @@ def _runtime_status_is_stale_running(
 
 def _gateway_status_module():
     """Load gateway.status lazily so tests and WebUI-only installs stay isolated."""
-    return importlib.import_module("gateway.status")
+    try:
+        return importlib.import_module("gateway.status")
+    except ModuleNotFoundError:
+        # WebUI may run with HOME pointed at its own sandbox while the real
+        # hermes-agent checkout lives under the login user's ~/.hermes. Add
+        # the agent root to sys.path so the gateway status helper imports.
+        candidates = []
+        for raw in (
+            os.environ.get("HERMES_AGENT_DIR", ""),
+            os.environ.get("HERMES_WEBUI_AGENT_DIR", ""),
+        ):
+            if raw.strip():
+                candidates.append(Path(raw).expanduser())
+        try:
+            import pwd
+            candidates.append(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".hermes" / "hermes-agent")
+        except Exception:
+            pass
+        candidates.append(Path.home() / ".hermes" / "hermes-agent")
+        for candidate in candidates:
+            if (candidate / "gateway" / "status.py").is_file() and str(candidate) not in sys.path:
+                sys.path.insert(0, str(candidate))
+        return importlib.import_module("gateway.status")
 
 
 def _gateway_root_pid_path() -> Path | None:
@@ -195,6 +218,18 @@ def _gateway_root_pid_path() -> Path | None:
             profile_pid = Path(get_active_hermes_home()) / _GATEWAY_PID_FILE
             if profile_pid.exists():
                 return profile_pid
+        except Exception:
+            pass
+        try:
+            import pwd
+            user_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+            # Only redirect to the login user's Hermes root when this process
+            # runs under a sandbox HOME (the live service does); tests and
+            # normal CLI runs keep Path.home() and their mocked root.
+            if user_home != Path.home():
+                user_pid = user_home / ".hermes" / _GATEWAY_PID_FILE
+                if user_pid.exists():
+                    return user_pid
         except Exception:
             pass
         return root_pid
