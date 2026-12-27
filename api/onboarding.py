@@ -229,7 +229,7 @@ _PROVIDER_CATEGORIES = [
 _UNSUPPORTED_PROVIDER_NOTE = (
     "Advanced provider flows such as Nous Portal and GitHub Copilot are still "
     "terminal-first. OpenAI Codex and Anthropic Claude Code can be authenticated in this onboarding flow "
-    "when your Hermes config selects the corresponding provider."
+    "when your Master AI config selects the corresponding provider."
 )
 
 
@@ -769,7 +769,7 @@ def _status_from_runtime(cfg: dict, imports_ok: bool) -> dict:
         state = "agent_unavailable"
         note_key = "onboarding_notice_system_unavailable"
         note = (
-            "Hermes is not fully importable from the Web UI yet. Finish bootstrap or fix the "
+            "Master AI is not fully importable from the Web UI yet. Finish bootstrap or fix the "
             "agent install before provider setup will work."
         )
     elif chat_ready:
@@ -778,13 +778,13 @@ def _status_from_runtime(cfg: dict, imports_ok: bool) -> dict:
         provider_name = _PROVIDER_DISPLAY.get(
             provider, provider.title() if provider else "Master AI"
         )
-        note = f"Hermes is minimally configured and ready to chat via {provider_name}."
+        note = f"Master AI is minimally configured and ready to chat via {provider_name}."
     elif provider_configured:
         state = "provider_incomplete"
         if provider == "custom" and not base_url:
             note_key = "onboarding_notice_custom_base_url_required"
             note = (
-                "Hermes has a saved provider/model selection, but the custom "
+                "Master AI has a saved provider/model selection, but the custom "
                 "provider still needs a base URL. Add the API key too if that "
                 "server requires one."
             )
@@ -800,13 +800,13 @@ def _status_from_runtime(cfg: dict, imports_ok: bool) -> dict:
         else:
             note_key = "onboarding_notice_provider_api_key_required"
             note = (
-                "Hermes has a saved provider/model selection but still needs the "
+                "Master AI has a saved provider/model selection but still needs the "
                 "API key required to chat."
             )
     else:
         state = "needs_provider"
         note_key = "onboarding_notice_provider_choice_required"
-        note = "Hermes is installed, but you still need to choose a provider and save working credentials."
+        note = "Master AI is installed, but you still need to choose a provider and save working credentials."
 
     return {
         "provider_configured": provider_configured,
@@ -1020,7 +1020,7 @@ def apply_onboarding_setup(body: dict) -> dict:
         return {
             "error": "config_exists",
             "message": (
-                "Hermes is already configured (config.yaml exists). "
+                "Master AI is already configured (config.yaml exists). "
                 "Pass confirm_overwrite=true to overwrite it."
             ),
             "requires_confirm": True,
