@@ -208,6 +208,7 @@ def _gateway_root_pid_path() -> Path | None:
     deployments write it under <root>/profiles/<name>/), fall back to the
     active profile's directory so the gateway is detected correctly.
     """
+    root_pid = None
     try:
         from hermes_constants import get_default_hermes_root
         root_pid = get_default_hermes_root() / _GATEWAY_PID_FILE
@@ -220,21 +221,21 @@ def _gateway_root_pid_path() -> Path | None:
                 return profile_pid
         except Exception:
             pass
-        try:
-            import pwd
-            user_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
-            # Only redirect to the login user's Hermes root when this process
-            # runs under a sandbox HOME (the live service does); tests and
-            # normal CLI runs keep Path.home() and their mocked root.
-            if user_home != Path.home():
-                user_pid = user_home / ".hermes" / _GATEWAY_PID_FILE
-                if user_pid.exists():
-                    return user_pid
-        except Exception:
-            pass
-        return root_pid
     except Exception:
-        return None
+        pass
+    try:
+        import pwd
+        user_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        # Only redirect to the login user's Hermes root when this process
+        # runs under a sandbox HOME (the live service does); tests and
+        # normal CLI runs keep Path.home() and their mocked root.
+        if user_home != Path.home():
+            user_pid = user_home / ".hermes" / _GATEWAY_PID_FILE
+            if user_pid.exists():
+                return user_pid
+    except Exception:
+        pass
+    return root_pid
 
 
 def _read_runtime_status_path(path: Path) -> dict[str, Any] | None:
@@ -749,6 +750,74 @@ def _reset_remote_probe_cache_for_tests() -> None:
         _remote_probe_cond.notify_all()
 
 
+def _sandboxed_home() -> bool:
+    """True when the process HOME differs from the login user's home."""
+    try:
+        import pwd
+        return Path(pwd.getpwuid(os.getuid()).pw_dir) != Path.home()
+    except Exception:
+        return False
+
+
+def _gateway_health_from_state_files() -> dict[str, Any] | None:
+    """Read gateway.pid / gateway_state.json without importing hermes-agent.
+
+    The WebUI's venv may not carry the agent's YAML stack (``ruamel`` etc.), so
+    importing ``gateway.status`` can fail in a sandboxed service even when the
+    gateway is running. Fall back to the PID/state files on disk.
+    """
+    roots = []
+    env_home = os.environ.get("HERMES_HOME")
+    if env_home:
+        roots.append(Path(env_home).expanduser())
+    roots.append(Path.home() / ".hermes")
+    try:
+        import pwd
+        real_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+        if real_home != Path.home():
+            roots.append(real_home / ".hermes")
+    except Exception:
+        pass
+    for root in roots:
+        pid_path = root / _GATEWAY_PID_FILE
+        state = _read_runtime_status_path(root / _GATEWAY_RUNTIME_STATUS_FILE)
+        pid = None
+        try:
+            pid = int(pid_path.read_text(encoding="utf-8").strip())
+        except Exception:
+            pass
+        if pid is None and isinstance(state, dict):
+            raw_pid = state.get("pid")
+            if isinstance(raw_pid, int):
+                pid = raw_pid
+        if isinstance(pid, int) and pid > 0:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                pass
+            else:
+                return {
+                    "alive": True,
+                    "checked_at": _checked_at(),
+                    "details": {
+                        "state": str((state or {}).get("gateway_state") or "running"),
+                        "reason": "gateway_pid_alive",
+                        "pid": pid,
+                    },
+                }
+        if pid_path.exists() or isinstance(state, dict):
+            return {
+                "alive": False,
+                "checked_at": _checked_at(),
+                "details": {
+                    "state": "stopped",
+                    "reason": "gateway_pid_not_running",
+                    "gateway_state": (state or {}).get("gateway_state") if isinstance(state, dict) else None,
+                },
+            }
+    return None
+
+
 def build_agent_health_payload() -> dict[str, Any]:
     """Return `{alive, checked_at, details}` for the Hermes gateway/agent.
 
@@ -772,6 +841,10 @@ def build_agent_health_payload() -> dict[str, Any]:
     try:
         gateway_status = _gateway_status_module()
     except Exception as exc:
+        if _sandboxed_home():
+            fallback = _gateway_health_from_state_files()
+            if fallback is not None:
+                return fallback
         return {
             "alive": None,
             "checked_at": checked_at,
