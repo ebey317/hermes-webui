@@ -485,7 +485,7 @@ class TestRuntimeRouteInjection(unittest.TestCase):
         with mock.patch.object(streaming, "get_config", return_value={"agent": {"clarify_timeout": 45}}):
             self.assertEqual(streaming._clarify_timeout_seconds(), 45)
         with mock.patch.object(streaming, "get_config", return_value={}):
-            self.assertEqual(streaming._clarify_timeout_seconds(), 3600)
+            self.assertEqual(streaming._clarify_timeout_seconds(), 90)
 
     def test_clarify_session_profile_beats_ambient(self):
         """A non-default session's profile config must win over the ambient
@@ -504,16 +504,16 @@ class TestRuntimeRouteInjection(unittest.TestCase):
 
     def test_clarify_timeout_resolution_matrix(self):
         """The resolver must match the Agent core's canonical resolution order:
-        legacy clarify.timeout wins, else agent.clarify_timeout, else 3600;
-        non-positive values stay unlimited, invalid values fall back to 3600."""
+        legacy clarify.timeout wins, else agent.clarify_timeout, else 90;
+        non-positive values stay unlimited, invalid values fall back to 90."""
         import api.streaming as streaming
         cases = [
             ({"clarify": {"timeout": 120}}, 120),                          # legacy wins
             ({"clarify": {"timeout": 120}, "agent": {"clarify_timeout": 0}}, 120),  # legacy beats canonical
             ({"agent": {"clarify_timeout": 45}}, 45),                      # canonical fallback
-            ({}, 3600),                                                    # absent → 3600
-            ({"agent": {"clarify_timeout": "abc"}}, 3600),                 # invalid → 3600
-            ({"clarify": {"timeout": "abc"}}, 3600),                       # invalid legacy → 3600
+            ({}, 90),                                                     # absent → 90
+            ({"agent": {"clarify_timeout": "abc"}}, 90),                  # invalid → 90
+            ({"clarify": {"timeout": "abc"}}, 90),                        # invalid legacy → 90
             ({"agent": {"clarify_timeout": 0}}, 0),                        # unlimited
             ({"agent": {"clarify_timeout": -5}}, -5),                      # negative → unlimited
             ({"clarify": {"timeout": -1}}, -1),                            # legacy negative → unlimited

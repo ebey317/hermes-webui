@@ -28,6 +28,9 @@ class TestSessionPersistence(unittest.TestCase):
     """Sessions survive a simulated process restart (module reload)."""
 
     def setUp(self) -> None:
+        # The conftest can clean its TMPDIR/scratch between tests; recreate the
+        # per-module state dir so this class is self-contained.
+        _TEST_STATE.mkdir(parents=True, exist_ok=True)
         # Bind api.auth's STATE_DIR-derived globals to THIS file's _TEST_STATE,
         # regardless of import/reload order. pytest-shard distributes individual
         # test items, so a shard may run a key/session test WITHOUT any of the

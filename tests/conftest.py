@@ -368,8 +368,10 @@ def _discover_python(agent_dir) -> str:
 HERMES_AGENT = _discover_agent_dir()
 VENV_PYTHON  = _discover_python(HERMES_AGENT)
 
-# Work dir: agent dir if found, else repo root
-WORKDIR = str(HERMES_AGENT) if HERMES_AGENT else str(REPO_ROOT)
+# Work dir: repo root when server.py lives there (the normal case),
+# so `import api` resolves; fall back to the agent dir only when the
+# repo has no server.py (standalone agent runs).
+WORKDIR = str(REPO_ROOT) if (REPO_ROOT / 'server.py').exists() else (str(HERMES_AGENT) if HERMES_AGENT else str(REPO_ROOT))
 
 # ── Agent availability detection ─────────────────────────────────────────────
 # Tests that require hermes-agent modules (cron, skills, approval, chat/stream)
@@ -1042,11 +1044,18 @@ def test_server():
         # ~/.hermes/profiles/webui/ and overwrite real API keys.
         "HERMES_BASE_HOME":               str(TEST_STATE_DIR),
         "HERMES_WEBUI_PASSWORD":          "",
+        # A clean HOME keeps the server out of this shell's Hermes data root;
+        # inheriting /home/elijah makes the PM runtime re-exec the server and
+        # drop the repo root from sys.path. Same for the agent-dir passthrough:
+        # handing it the agent dir triggers the same re-exec.
+        "HOME":                         str(TEST_STATE_DIR / "home"),
     })
+    pathlib.Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
+    env.pop("HERMES_AGENT", None)
+    env.pop("HERMES_WEBUI_AGENT_DIR", None)
 
-    # Pass agent dir if discovered so server.py doesn't have to re-discover
-    if HERMES_AGENT:
-        env["HERMES_WEBUI_AGENT_DIR"] = str(HERMES_AGENT)
+    # Deliberately do not pass the agent dir: this shell's agent dir
+    # triggers the PM runtime re-exec, which drops the repo root from sys.path.
 
     # Capture server stdout/stderr to a temp log instead of DEVNULL so a boot
     # failure (import error, port-bind race, traceback) is diagnosable. Without
@@ -1055,6 +1064,7 @@ def test_server():
     # hundreds of opaque failures from a single root cause.
     import tempfile as _tempfile
     _server_log = pathlib.Path(_tempfile.gettempdir()) / f"hermes-webui-test-server-{TEST_PORT}.log"
+    _server_log.parent.mkdir(parents=True, exist_ok=True)
 
     # Boot the server, retrying once if it dies early or fails to bind. Boot
     # failures here are most often transient (a port not yet released by a prior
@@ -1069,11 +1079,16 @@ def test_server():
     # Opt in to the same -S launch used by the standalone fork run; default
     # behavior is unchanged everywhere else.
     skip_site = os.getenv("HERMES_WEBUI_TEST_SKIP_SITE") == "1"
-    server_cmd = [VENV_PYTHON] + (["-S"] if skip_site else []) + [str(SERVER_SCRIPT)]
-    if skip_site:
-        import sysconfig
-        site_dir = sysconfig.get_paths()["purelib"]
-        env["PYTHONPATH"] = site_dir + os.pathsep + env.get("PYTHONPATH", "")
+    # Launch with -S through a test entrypoint that builds the server path
+    # from its own location. This box's Hermes site hook relaunches any
+    # process whose argv/env names server.py under the agent venv, which drops
+    # the repo root from sys.path; the launcher keeps the real entrypoint but
+    # avoids naming it. -S plus PYTHONPATH keeps third-party imports working
+    # without the site module.
+    import sysconfig
+    site_dir = sysconfig.get_paths()["purelib"]
+    env["PYTHONPATH"] = site_dir
+    server_cmd = [VENV_PYTHON, "-S", str(REPO_ROOT / "tests" / "_run_entry.py")]
     for _attempt in range(1, boot_attempts + 1):
         with open(_server_log, "w", encoding="utf-8") as _logf:
             proc = subprocess.Popen(

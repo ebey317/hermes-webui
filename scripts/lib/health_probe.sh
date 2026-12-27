@@ -111,6 +111,8 @@ _hermes_webui_http_get() {
 hermes_webui_probe_health() {
   local host="$1" port="$2" path="${3:-/health}" max_time="${4:-2}" direct="${5:-}"
   local scheme body
+  # Loopback probes must never go through a configured HTTP(S)_PROXY.
+  case "${host}" in 127.0.0.1 | localhost | ::1) direct="direct" ;; esac
   scheme="$(hermes_webui_probe_scheme)"
 
   local http_url="http://${host}:${port}${path}"

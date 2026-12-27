@@ -245,7 +245,7 @@ class TestIssue1420LMStudioProviderEnvVar:
             "GEMINI_API_KEY", "DEEPSEEK_API_KEY", "MINIMAX_API_KEY",
             "MINIMAX_CN_API_KEY", "XIAOMI_API_KEY", "MISTRAL_API_KEY", "XAI_API_KEY",
             "GLM_API_KEY", "KIMI_API_KEY", "OPENCODE_ZEN_API_KEY",
-            "OPENCODE_GO_API_KEY", "NVIDIA_API_KEY", "LMSTUDIO_API_KEY",
+            "OPENCODE_GO_API_KEY", "OPENCODE_API_KEY", "NVIDIA_API_KEY", "LMSTUDIO_API_KEY",
         ):
             monkeypatch.delenv(var, raising=False)
         # Set the canonical post-#1500 env var; sibling providers must not

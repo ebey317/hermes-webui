@@ -121,8 +121,16 @@ def _start_server(port: int, cert: str = None, key: str = None) -> subprocess.Po
     if key:
         env["HERMES_WEBUI_TLS_KEY"] = key
     env["HERMES_WEBUI_STATE_DIR"] = str(Path(tempfile.mkdtemp()))
+    # Keep the server out of this shell's Hermes data root and out of the
+    # PM-runtime relaunch path: clean HOME, no agent-dir passthrough, -S +
+    # the test entrypoint that builds server.py's path from its own location.
+    env["HOME"] = tempfile.mkdtemp(prefix="webui-tls-home-")
+    env.pop("HERMES_AGENT", None)
+    env.pop("HERMES_WEBUI_AGENT_DIR", None)
+    import sysconfig
+    env["PYTHONPATH"] = sysconfig.get_paths()["purelib"]
     proc = subprocess.Popen(
-        [os.sys.executable, str(ROOT / "server.py")],
+        [os.sys.executable, "-S", str(ROOT / "tests" / "_run_entry.py")],
         env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True,
         **({"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}),

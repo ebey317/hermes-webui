@@ -46,6 +46,20 @@ class _HealthHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b'{"status": "ok"}')
 
+    def finish(self):
+        # Send TLS close_notify so curl -f does not report "unexpected eof"
+        # after reading the 200 body (the probe helper uses curl -f).
+        try:
+            self.wfile.flush()
+        except Exception:
+            pass
+        try:
+            if isinstance(self.connection, ssl.SSLSocket):
+                self.connection.unwrap()
+        except Exception:
+            pass
+        super().finish()
+
     def log_message(self, *args):  # suppress server log noise during tests
         pass
 
@@ -55,7 +69,10 @@ class _Server:
 
     def __init__(self, cert: str | None = None, key: str | None = None):
         self.port = _free_port()
-        self.httpd = http.server.HTTPServer(("127.0.0.1", self.port), _HealthHandler)
+        # Threading avoids a failed TLS handshake (curl's verified attempt
+        # against a self-signed cert) killing the single-threaded accept loop
+        # before the helper's insecure fallback connects.
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", self.port), _HealthHandler)
         if cert and key:
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain(cert, key)

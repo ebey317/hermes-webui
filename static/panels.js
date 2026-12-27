@@ -44,7 +44,7 @@ const APP_TITLEBAR_KEYS = {
   memory: 'tab_memory', workspaces: 'tab_workspaces',
   profiles: 'tab_profiles', todos: 'tab_todos', insights: 'tab_insights', logs: 'tab_logs', settings: 'tab_settings',
 };
-const MAIN_VIEW_PANELS = ['settings','skills','common-ai','memory','tasks','kanban','workspaces','profiles','insights','logs','plugin'];
+const MAIN_VIEW_PANELS = ['settings','skills','common-ai','memory','tasks','kanban','workspaces','profiles','insights','logs','plugin','dashboard'];
 const MAIN_VIEW_SIDEBAR_PANEL_FALLBACKS = { plugin: 'settings' };
 
 /**
@@ -466,6 +466,7 @@ async function switchPanel(name, opts = {}) {
   if (nextPanel === 'profiles') await loadProfilesPanel();
   if (nextPanel === 'todos') loadTodos();
   if (nextPanel === 'insights') await loadInsights();
+  if (nextPanel === 'dashboard') await loadDashboardOverview();
   if (nextPanel === 'logs') await loadLogs();
   _syncLogsAutoRefresh();
   if (typeof _syncSystemHealthMonitorVisibility === 'function') _syncSystemHealthMonitorVisibility();
@@ -4460,6 +4461,45 @@ async function loadInsights(animate) {
       refreshBtn.disabled = false;
     }
   }
+}
+
+async function loadDashboardOverview() {
+  const box = $('dashboardContent');
+  const stamp = $('dashboardUpdated');
+  if (!box) return;
+  if (stamp) stamp.textContent = 'Loading…';
+  const [health, sessions, skills] = await Promise.all([
+    api('/api/health/agent').catch(e => ({__error: e.message || String(e)})),
+    api('/api/sessions?limit=5').catch(e => ({__error: e.message || String(e)})),
+    api('/api/skills/usage').catch(e => ({__error: e.message || String(e)})),
+  ]);
+  const h = health || {}, s = sessions || {}, sk = skills || {};
+  const err = o => (o && o.__error) ? `<div style="color:var(--accent);font-size:12px">${esc(o.__error)}</div>` : '';
+  const healthHtml = h.__error ? err(h) : (() => {
+    const d = h.details || {}, gw = h.gateway_chat || {};
+    const alive = h.alive === true ? 'Alive' : h.alive === false ? 'Down' : 'Unknown';
+    return `<div class="insights-card"><div class="insights-card-title">Agent health</div><div style="font-size:13px;line-height:1.7"><div><strong>${esc(alive)}</strong>${d.state ? ' — ' + esc(d.state) : ''}${d.reason ? ' (' + esc(d.reason) + ')' : ''}</div><div style="color:var(--muted)">Gateway chat: ${gw.enabled ? 'enabled' : 'disabled'}${gw.backend ? ' (' + esc(gw.backend) + ')' : ''}</div></div></div>`;
+  })();
+  const sessionsHtml = s.__error ? err(s) : (() => {
+    const list = Array.isArray(s.sessions) ? s.sessions.slice(0, 5) : [];
+    const web = Number(s.webui_session_count || 0), cli = Number(s.cli_session_count || 0);
+    const total = (web + cli) || list.length;
+    const rows = list.map(x => {
+      const title = x.title || x.session_id || '(untitled)';
+      const when = x.updated_at ? new Date(x.updated_at * 1000).toLocaleString() : '';
+      return `<div style="display:flex;gap:10px;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border)"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</span><span style="color:var(--muted);flex-shrink:0">${esc(when)}</span></div>`;
+    }).join('');
+    return `<div class="insights-card"><div class="insights-card-title">Sessions</div><div style="font-size:13px;margin-bottom:8px"><strong>${total}</strong> total${total ? ` (${web} web / ${cli} CLI)` : ''}</div>${rows || '<div style="color:var(--muted);font-size:12px">No sessions yet.</div>'}</div>`;
+  })();
+  const skillsHtml = sk.__error ? err(sk) : (() => {
+    const usage = (sk.usage && typeof sk.usage === 'object') ? sk.usage : {};
+    const names = Object.keys(usage);
+    const total = Number.isFinite(Number(sk.total_invocations)) ? Number(sk.total_invocations) : names.reduce((n, k) => n + (Number(usage[k]) || 0), 0);
+    const rows = names.slice(0, 8).map(k => `<div style="display:flex;justify-content:space-between;padding:3px 0"><span>${esc(k)}</span><span style="color:var(--muted)">${esc(String(usage[k]))}</span></div>`).join('');
+    return `<div class="insights-card"><div class="insights-card-title">Skills usage</div><div style="font-size:13px;margin-bottom:8px"><strong>${total}</strong> invocations${names.length ? ` across ${names.length} skills` : ''}</div>${rows || '<div style="color:var(--muted);font-size:12px">No skill usage recorded yet.</div>'}</div>`;
+  })();
+  box.innerHTML = `<div style="display:grid;gap:12px">${healthHtml}${sessionsHtml}${skillsHtml}</div>`;
+  if (stamp) stamp.textContent = 'Updated ' + new Date().toLocaleTimeString();
 }
 
 function _formatLlmWikiTimestamp(value) {

@@ -836,7 +836,7 @@ def _clarify_session_config(sid: str) -> dict | None:
         return None
 
 
-def _clarify_timeout_seconds(config: dict | None = None, default: int = 3600) -> int:
+def _clarify_timeout_seconds(config: dict | None = None, default: int = 90) -> int:
     """Resolve the clarify timeout (seconds) for WebUI clarify prompts.
 
     Uses the agent core's canonical resolver when available
@@ -844,7 +844,7 @@ def _clarify_timeout_seconds(config: dict | None = None, default: int = 3600) ->
     CLI and messaging gateways use), falling back to an inline mirror of its
     resolution order when the agent package is not importable.  Resolution:
     legacy top-level ``clarify.timeout`` if explicitly set, else the canonical
-    ``agent.clarify_timeout``, else 3600.  ``<= 0`` is preserved verbatim and
+    ``agent.clarify_timeout``, else 90.  ``<= 0`` is preserved verbatim and
     means *unlimited*: the prompt waits until the user answers or the run is
     cancelled — it is never auto-skipped.
 
@@ -861,7 +861,7 @@ def _clarify_timeout_seconds(config: dict | None = None, default: int = 3600) ->
     try:
         raw = (cfg.get("clarify") or {}).get("timeout")
         if raw is None:
-            raw = (cfg.get("agent") or {}).get("clarify_timeout", 3600)
+            raw = (cfg.get("agent") or {}).get("clarify_timeout", 90)
         return int(raw)
     except Exception:
         return int(default)

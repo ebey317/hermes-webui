@@ -14,14 +14,11 @@ def _ignore_sigpipe() -> None:
     """Keep broken client writes from terminating the server process."""
     if (sigpipe := getattr(signal, "SIGPIPE", None)) is not None:
         signal.signal(sigpipe, signal.SIG_IGN)
-
 # Test-mode network isolation keeps subprocess-backed tests hermetic.
 if os.environ.get("HERMES_WEBUI_TEST_NETWORK_BLOCK", "").strip() in ("1", "true", "yes"):
     _REAL_CREATE_CONN = socket.create_connection
     _REAL_SOCK_CONNECT = socket.socket.connect
-
     import re as _re
-
     def _re_match_unique_local_ipv6(h):
         """Match IPv6 fc00::/7 without catching similar-looking hostnames."""
         return bool(_re.match(r"^f[cd][0-9a-f]{0,2}:", h))
