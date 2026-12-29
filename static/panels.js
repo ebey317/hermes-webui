@@ -4934,7 +4934,9 @@ function renderSkills(skills) {
   const filtered = query ? skills.filter(s =>
     (s.name||'').toLowerCase().includes(query) ||
     (s.description||'').toLowerCase().includes(query) ||
-    (s.category||'').toLowerCase().includes(query)
+    (s.category||'').toLowerCase().includes(query) ||
+    (s.license||'').toLowerCase().includes(query) ||
+    (s.source||'').toLowerCase().includes(query)
   ) : skills;
   // Group by category
   const cats = {};
@@ -4975,6 +4977,32 @@ function renderSkills(skills) {
       descEl.className = 'skill-desc';
       descEl.textContent = skill.description || '';
       el.append(toggle, nameEl, descEl);
+      // Sensei skills carry SOURCE.md text and a license name (extracted from
+      // SOURCE.md by the backend). Show them under the description so the
+      // sidebar tells the user where the skill came from. Both fields are
+      // optional; only render the row when at least one is present.
+      const licenseText = (skill.license || '').trim();
+      const sourceText = (skill.source || '').trim();
+      if (licenseText || sourceText) {
+        const meta = document.createElement('div');
+        meta.className = 'skill-meta';
+        if (licenseText) {
+          const lic = document.createElement('span');
+          lic.className = 'skill-license';
+          lic.textContent = `${t('skill_license_label')}: ${licenseText}`;
+          if (sourceText) {
+            lic.title = sourceText;
+          }
+          meta.appendChild(lic);
+        } else if (sourceText) {
+          const src = document.createElement('span');
+          src.className = 'skill-source';
+          src.textContent = t('skill_source_license_label');
+          src.title = sourceText;
+          meta.appendChild(src);
+        }
+        el.appendChild(meta);
+      }
       el.onclick = () => openSkill(skill.name, el);
       sec.appendChild(el);
     }
@@ -13200,16 +13228,31 @@ function loadMcpServers(){
   api('/api/mcp/servers').then(r=>{
     if(!r||!Array.isArray(r.servers)) return;
     _refreshMcpToolsetsCatalog(r);
+    // Sensei-only: show an "Add connector" button above the list. The button
+    // gates the dialog to the Sensei backend (which is the only one that has
+    // a connector library to install against) and disappears for Hermes
+    // profiles whose connectors are managed in config.yaml.
+    const isSensei = r && (r.backend === 'sensei' || r.toggle_supported === true && r.reload_required === false && (!Array.isArray(r.servers) || r.servers.some(s => typeof s.signed_in === 'boolean')));
+    const addBtn = isSensei
+      ? `<button type="button" class="sm-btn mcp-add-connector-btn" onclick="openAddConnectorDialog()" style="margin-bottom:8px;width:100%;padding:6px;font-size:12px;font-weight:600" data-i18n-title="mcp_add_connector_btn">${esc(t('mcp_add_connector_btn'))}</button>`
+      : '';
     if(!r.servers.length){
-      list.innerHTML=`<div class="mcp-empty-state" style="color:var(--muted);font-size:12px;padding:6px 0">${esc(t('mcp_no_servers'))}</div>`;
+      list.innerHTML = addBtn + `<div class="mcp-empty-state" style="color:var(--muted);font-size:12px;padding:6px 0">${esc(t('mcp_no_servers'))}</div>`;
       return;
     }
-    list.innerHTML=r.servers.map(s=>{
+    list.innerHTML = addBtn + r.servers.map(s=>{
       const transportLabel=s.transport==='http'?'HTTP':s.transport==='stdio'?'stdio':(''+(s.transport||'unknown'));
       const transportClass=s.transport==='http'?'mcp-http':s.transport==='stdio'?'mcp-stdio':'mcp-unknown';
       const transportBadge=`<span class="mcp-transport-badge ${transportClass}">${esc(transportLabel)}</span>`;
       const status=s.status||'configured';
       const statusBadge=`<span class="mcp-status-badge mcp-status-${esc(status)}">${esc(_mcpStatusLabel(status))}</span>`;
+      // Sensei-only: a small green "Signed in" badge tells the user that an
+      // OAuth token already lives in ~/.master_ai_mcp/oauth/<name>.json so
+      // they don't need to sign in again. Never shown for stdio/Hermes servers
+      // where signed_in is undefined.
+      const signedInBadge = s.signed_in
+        ? `<span class="mcp-signedin-badge" title="${esc(t('mcp_signed_in_title'))}">${esc(t('mcp_signed_in_label'))}</span>`
+        : '';
       const toolCount=s.tool_count===null||typeof s.tool_count==='undefined'?'—':String(s.tool_count);
       const detail=s.transport==='http'
         ? (s.url||'')
@@ -13227,6 +13270,7 @@ function loadMcpServers(){
           <span class="mcp-server-name">${esc(s.name)}</span>
           ${transportBadge}
           ${statusBadge}
+          ${signedInBadge}
         </div>
         <div class="mcp-server-detail">${esc(detail)}${secretInfo?' | '+esc(secretInfo):''}</div>
         <div class="mcp-server-meta"><span class="mcp-tool-count">${esc(t('mcp_tool_count',toolCount))}</span>${toggleBtn}</div>
