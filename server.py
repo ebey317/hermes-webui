@@ -96,6 +96,14 @@ from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
+# Hermes's venv bootstrap can relaunch this file with `python -I -c
+# "runpy.run_path('server.py')"` when its own venv is stale (after a Hermes
+# update). -I drops the script's folder from sys.path, so `import api` then
+# fails and the web app won't start. Put our own folder back first.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
 from api.auth import check_auth, reset_trusted_auth_request_state
 from api.config import HOST, PORT, STATE_DIR, SESSION_DIR, DEFAULT_WORKSPACE
 from api.helpers import (
