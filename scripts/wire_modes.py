@@ -7,7 +7,7 @@ route handlers are present.
 
 from pathlib import Path
 
-REPO = Path("/home/elijah/master-ai-webui-modes")
+REPO = Path(__file__).resolve().parent.parent
 INDEX = REPO / "static" / "index.html"
 ROUTES = REPO / "api" / "routes.py"
 

@@ -69,7 +69,7 @@ def _run_driver(driver_path, text):
 
 
 FAKE_RESULT = (
-    'Deck built. {"ok":true,"pptx":"/home/elijah/Desktop/Decks/foo.pptx",'
+    'Deck built. {"ok":true,"pptx":"/home/user/Desktop/Decks/foo.pptx",'
     '"previews":["a","b"],"slides":2} done.'
 )
 
@@ -77,7 +77,7 @@ FAKE_RESULT = (
 def test_deck_json_parses_from_prose(driver_path):
     out = _run_driver(driver_path, FAKE_RESULT)
     assert out["ok"] is True
-    assert out["pptx"] == "/home/elijah/Desktop/Decks/foo.pptx"
+    assert out["pptx"] == "/home/user/Desktop/Decks/foo.pptx"
     assert out["slides"] == 2
 
 
