@@ -14036,6 +14036,10 @@ def handle_get(handler, parsed) -> bool:
         except KeyError:
             return bad(handler, "Session not found", 404)
 
+    if parsed.path in ("/api/mode", "/mode"):
+        from api import mode_state as _mode_state
+        return j(handler, _mode_state.payload())
+
     if parsed.path == "/api/session/yolo":
         sid = parse_qs(parsed.query).get("session_id", [""])[0]
         if not sid:
@@ -16343,6 +16347,13 @@ def handle_post(handler, parsed) -> bool:
             return bad(handler, "Session not found", 404)
         except ValueError as e:
             return j(handler, {"error": str(e)})
+
+    if parsed.path in ("/api/mode", "/mode"):
+        from api import mode_state as _mode_state
+        try:
+            return j(handler, _mode_state.update(body))
+        except ValueError as e:
+            return bad(handler, str(e))
 
     # ── YOLO mode toggle (POST) ──
     # Session-scoped only — stored in-memory on the server side.
