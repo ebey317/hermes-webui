@@ -13233,6 +13233,7 @@ function loadMcpServers(){
     // a connector library to install against) and disappears for Hermes
     // profiles whose connectors are managed in config.yaml.
     const isSensei = !!(r && r.backend === 'sensei');
+    if(isSensei) _senseiConnectorWording();
     const addBtn = isSensei
       ? `<button type="button" class="sm-btn mcp-add-connector-btn" onclick="openAddConnectorDialog()" style="margin-bottom:8px;width:100%;padding:6px;font-size:12px;font-weight:600" data-i18n-title="mcp_add_connector_btn">${esc(t('mcp_add_connector_btn'))}</button>`
       : '';
@@ -13739,4 +13740,33 @@ async function _acConnect(c,btn,status,finish){
     }
   };
   finish.append(paste,done,out);
+}
+
+
+// ── Connectors button (sidebar) ──────────────────────────────────────────
+// The connector list lives in Settings > System. The sidebar button jumps
+// straight there so nobody has to dig for it.
+function openConnectorsPage(){
+  switchPanel('settings',{fromRailClick:true});
+  setTimeout(()=>{
+    if(typeof switchSettingsSection==='function') switchSettingsSection('system');
+    setTimeout(()=>{
+      const sec=document.getElementById('mcpSection');
+      if(!sec) return;
+      sec.scrollIntoView({behavior:'smooth',block:'start'});
+      sec.classList.add('mcp-section-flash');
+      setTimeout(()=>sec.classList.remove('mcp-section-flash'),1600);
+    },120);
+  },60);
+}
+
+// With Sensei as the backend the list is Sensei's own connectors and it is
+// editable here, so the leftover Hermes wording ("configured in config.yaml",
+// "read-only here") would be wrong.
+function _senseiConnectorWording(){
+  const title=document.getElementById('mcpSectionTitle');
+  const desc=document.getElementById('mcpSectionDesc');
+  if(title){ title.removeAttribute('data-i18n'); title.textContent='Connectors'; }
+  if(desc){ desc.removeAttribute('data-i18n'); desc.textContent="Sensei's connectors: the same list Sensei uses in the terminal. Add one, or turn one on or off, and Sensei uses the change right away."; }
+  document.querySelectorAll('.mcp-restart-hint').forEach(el=>{ el.style.display='none'; });
 }

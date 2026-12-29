@@ -7380,3 +7380,5 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
 .add-connector-steps{margin:0 0 8px 18px;padding:0;font-size:12px}
 .add-connector-link{display:inline-block;margin:4px 0 8px;font-weight:600;color:var(--accent)}
 .add-connector-paste{width:100%;box-sizing:border-box;background:var(--input-bg);color:var(--text);border:1px solid var(--border2);border-radius:6px;padding:6px 8px;font-family:var(--font-mono);font-size:12px;margin-bottom:6px}
+
+#mcpSection.mcp-section-flash{outline:2px solid var(--accent);outline-offset:6px;border-radius:6px;transition:outline-color .4s}
