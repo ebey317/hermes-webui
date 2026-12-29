@@ -13963,6 +13963,11 @@ def handle_get(handler, parsed) -> bool:
 
     if parsed.path == "/api/settings":
         settings = load_settings()
+        from api.sensei_adapter import sensei_backend_enabled as _sb_settings
+
+        # The page hides panels that need the bundled Hermes agent when chat
+        # runs on Sensei (Kanban, Tasks, Logs have no Sensei equivalent yet).
+        settings["chat_backend"] = "sensei" if _sb_settings() else "default"
         settings["persisted_speech_keys"] = persisted_speech_settings_keys()
         # Never expose the stored password hash to clients
         settings.pop("password_hash", None)
@@ -14110,6 +14115,10 @@ def handle_get(handler, parsed) -> bool:
             return j(handler, session_status(sid))
         except KeyError:
             return bad(handler, "Session not found", 404)
+
+    if parsed.path in ("/api/mode", "/mode"):
+        from api import mode_state as _mode_state
+        return j(handler, _mode_state.payload())
 
     if parsed.path == "/api/session/yolo":
         sid = parse_qs(parsed.query).get("session_id", [""])[0]
@@ -14600,6 +14609,10 @@ def handle_get(handler, parsed) -> bool:
         return j(handler, {"skills": data.get("skills", [])})
 
     if parsed.path == "/api/skills/usage":
+        from api.sensei_adapter import sensei_backend_enabled as _sb_usage
+
+        if _sb_usage():
+            return j(handler, {"usage": {}})
         from api.skill_usage import read_skill_usage
         raw = read_skill_usage(_active_skills_dir())
         # Pass through agent's format as-is; defensive coercion for fields
@@ -16423,6 +16436,13 @@ def handle_post(handler, parsed) -> bool:
             return bad(handler, "Session not found", 404)
         except ValueError as e:
             return j(handler, {"error": str(e)})
+
+    if parsed.path in ("/api/mode", "/mode"):
+        from api import mode_state as _mode_state
+        try:
+            return j(handler, _mode_state.update(body))
+        except ValueError as e:
+            return bad(handler, str(e))
 
     # ── YOLO mode toggle (POST) ──
     # Session-scoped only — stored in-memory on the server side.
@@ -22965,6 +22985,13 @@ def _start_regeneration_stream_locked(
     worker_target = (
         _run_gateway_chat_streaming if backend_is_gateway else _run_agent_streaming
     )
+    # Master AI: regenerate/retry must use Sensei too, not the bundled agent.
+    from api.sensei_adapter import (
+        run_sensei_streaming as _run_sensei_streaming_regen,
+        sensei_backend_enabled as _sensei_enabled_regen,
+    )
+    if not backend_is_gateway and _sensei_enabled_regen():
+        worker_target = _run_sensei_streaming_regen
     worker_kwargs = {
         "model_provider": model_provider,
         "goal_related": goal_related,
@@ -23428,7 +23455,17 @@ def _start_chat_stream_for_session(
     if goal_related:
         STREAM_GOAL_RELATED[stream_id] = True
     diag.stage("worker_thread_start") if diag else None
-    worker_target = _run_gateway_chat_streaming if backend_is_gateway else _run_agent_streaming
+    # Sensei backend (MASTER_AI_CHAT_BACKEND=sensei): the adapter worker
+    # replaces _run_agent_streaming for this turn only. Default path below is
+    # untouched when the flag is absent.
+    from api.sensei_adapter import (
+        run_sensei_streaming as _run_sensei_streaming,
+        sensei_backend_enabled as _sensei_backend_enabled,
+    )
+    if not backend_is_gateway and _sensei_backend_enabled():
+        worker_target = _run_sensei_streaming
+    else:
+        worker_target = _run_gateway_chat_streaming if backend_is_gateway else _run_agent_streaming
     worker_kwargs = {"model_provider": model_provider, "goal_related": goal_related}
     if moa_config and not backend_is_gateway:
         worker_kwargs["moa_config"] = moa_config

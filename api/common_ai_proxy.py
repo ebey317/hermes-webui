@@ -19,7 +19,7 @@ BASE_ENV = "MASTER_AI_SENSEI_URL"
 DEFAULT_BASE = "http://127.0.0.1:8080"
 GET_PATH = "/skills/common-use-ai"
 POST_PATHS = ("/skills/common-use-ai/run", "/skills/common-use-ai/decision")
-TIMEOUT_S = 10
+TIMEOUT_S = 60
 
 
 def sensei_base() -> str:

@@ -59,6 +59,7 @@ absent for light. System mode tracks the OS preference at runtime.
 | **Nous** | Steel-blue accent with dashed technical surfaces. |
 | **Geist Contrast** (`geist-contrast`) | Geist-inspired monochrome surfaces with a restrained dark-mode `#FFF175` accent. |
 | **Zeus** | OLED-near-black dark surfaces that keep the default gold accent. Dark-focused; falls back to the default light palette in light mode. |
+| **Master AI** (`master-ai`, default) | Lijah's brand: Obsidian `#070907`, Deep Emerald `#064E3B`, Jade `#12806A`, Champagne Gold `#C8A96A`, Warm Ivory `#F2EAD9`. Thin gold rules, no neon. |
 
 Each skin defines paired light + dark variants so it reads cleanly on either
 theme. The skin is applied as `data-skin="<name>"` on `<html>` (the default

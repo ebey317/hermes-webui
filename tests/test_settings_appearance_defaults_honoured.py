@@ -74,15 +74,26 @@ def test_defaults_are_used_when_file_has_no_appearance_keys(settings_file, custo
 
 # ── no behaviour change on stock defaults ─────────────────────────────────
 
-def test_stock_defaults_are_unchanged_by_the_guard(settings_file):
-    """On the shipped defaults this fix is a no-op — both paths give dark/default."""
+def test_stock_defaults_ship_the_master_ai_brand(settings_file):
+    """Fresh installs get the shipped brand default, not the old dark/default."""
     assert not settings_file.exists()
     s = config.load_settings()
     assert (s["theme"], s["skin"]) == (
         config._SETTINGS_DEFAULTS["theme"],
         config._SETTINGS_DEFAULTS["skin"],
     )
-    assert (s["theme"], s["skin"]) == ("dark", "default")
+    assert (s["theme"], s["skin"]) == ("dark", "master-ai")
+
+
+def test_master_ai_is_the_shipped_skin_and_a_stored_choice_still_wins(settings_file):
+    """Real load_settings(): fresh config brands the app; explicit 'ares' survives."""
+    assert "master-ai" in config._SETTINGS_SKIN_VALUES
+    fresh = config.load_settings()
+    assert (fresh["theme"], fresh["skin"]) == ("dark", "master-ai")
+
+    _write(settings_file, {"theme": "dark", "skin": "ares"})
+    chosen = config.load_settings()
+    assert (chosen["theme"], chosen["skin"]) == ("dark", "ares")
 
 
 # ── a stored preference still wins, exactly as before ─────────────────────
