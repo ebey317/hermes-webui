@@ -84,15 +84,15 @@ def test_deck_json_parses_from_prose(driver_path):
 def test_strip_image_urls_point_at_deck_preview(driver_path):
     out = _run_driver(driver_path, FAKE_RESULT)
     assert out["urls"] == [
-        "/deck-preview?path=%2Fhome%2Felijah%2FDesktop%2FDecks%2Ffoo.pptx&n=1",
-        "/deck-preview?path=%2Fhome%2Felijah%2FDesktop%2FDecks%2Ffoo.pptx&n=2",
+        "/deck-preview?path=%2Fhome%2Fuser%2FDesktop%2FDecks%2Ffoo.pptx&n=1",
+        "/deck-preview?path=%2Fhome%2Fuser%2FDesktop%2FDecks%2Ffoo.pptx&n=2",
     ]
 
 
 def test_download_link_points_at_media(driver_path):
     out = _run_driver(driver_path, FAKE_RESULT)
     assert out["download"] == (
-        "api/media?path=%2Fhome%2Felijah%2FDesktop%2FDecks%2Ffoo.pptx&download=1"
+        "api/media?path=%2Fhome%2Fuser%2FDesktop%2FDecks%2Ffoo.pptx&download=1"
     )
 
 
