@@ -3021,6 +3021,7 @@ def start_session_prewarm_thread() -> None:
 
 
 from api import config as api_config
+from api import sensei_backend
 from api.helpers import (
     require,
     bad,
@@ -14591,6 +14592,8 @@ def handle_get(handler, parsed) -> bool:
 
     # ── Skills API (GET) ──
     if parsed.path == "/api/skills":
+        if sensei_backend.is_sensei_backend():
+            return j(handler, sensei_backend.list_skills())
         qs = parse_qs(parsed.query)
         category = qs.get("category", [None])[0]
         data = _skills_list_from_dir(_active_skills_dir(), category=category)
@@ -14633,6 +14636,15 @@ def handle_get(handler, parsed) -> bool:
         })
 
     if parsed.path == "/api/skills/content":
+        if sensei_backend.is_sensei_backend():
+            qs = parse_qs(parsed.query)
+            name = qs.get("name", [""])[0]
+            if not name:
+                return j(handler, {"error": "name required"}, status=400)
+            data = sensei_backend.read_skill_content(name)
+            if data is None:
+                return bad(handler, "Skill not found", 404)
+            return j(handler, data)
         qs = parse_qs(parsed.query)
         name = qs.get("name", [""])[0]
         if not name:
@@ -14725,6 +14737,8 @@ def handle_get(handler, parsed) -> bool:
 
     # ── MCP Servers (GET) ──
     if parsed.path == "/api/mcp/servers":
+        if sensei_backend.is_sensei_backend():
+            return j(handler, sensei_backend.list_connectors())
         return _handle_mcp_servers_list(handler)
 
     # ── MCP Tools (GET) ──
@@ -16651,7 +16665,57 @@ def handle_post(handler, parsed) -> bool:
         return _handle_skill_delete(handler, body)
 
     if parsed.path == "/api/skills/toggle":
+        if sensei_backend.is_sensei_backend():
+            try:
+                require(body, "name", "enabled")
+            except ValueError as e:
+                return bad(handler, str(e))
+            name = str(body.get("name", "")).strip()
+            enabled = bool(body.get("enabled"))
+            result = sensei_backend.toggle_skill(name, enabled)
+            if not result.get("ok"):
+                status = 404 if "not found" in str(result.get("error", "")).lower() else 400
+                return j(handler, result, status=status)
+            return j(handler, result)
         return _handle_skill_toggle(handler, body)
+
+    # ── MCP Connectors: Add flow (Sensei-only) ──
+    # These endpoints back the "Add connector" dialog on the Connectors page.
+    # They are gated to MASTER_AI_CHAT_BACKEND=sensei because the registry
+    # proxy and connector-library subprocess are Sensei-only — Hermes profiles
+    # do not have a connector library to install against.
+    if parsed.path == "/api/mcp/servers/search":
+        if not sensei_backend.is_sensei_backend():
+            return bad(handler, "connector search requires Sensei backend", 404)
+        query = str(body.get("query", "") or "").strip()
+        if not query:
+            return bad(handler, "query is required")
+        try:
+            limit = int(body.get("limit", 8) or 8)
+        except (TypeError, ValueError):
+            limit = 8
+        result = sensei_backend.registry_search(query, limit=limit)
+        status = 200 if result.get("ok") else 502
+        return j(handler, result, status=status)
+
+    if parsed.path == "/api/mcp/servers/connect":
+        if not sensei_backend.is_sensei_backend():
+            return bad(handler, "connector connect requires Sensei backend", 404)
+        name = str(body.get("name", "") or "").strip()
+        if not name:
+            return bad(handler, "name is required")
+        result = sensei_backend.connect_registry(name)
+        return j(handler, result)
+
+    if parsed.path == "/api/mcp/servers/finish":
+        if not sensei_backend.is_sensei_backend():
+            return bad(handler, "connector finish requires Sensei backend", 404)
+        local = str(body.get("local", "") or "").strip()
+        pasted = str(body.get("pasted", "") or "").strip()
+        if not local or not pasted:
+            return bad(handler, "local and pasted are required")
+        result = sensei_backend.finish_connect(local, pasted)
+        return j(handler, result)
 
     # ── Memory (POST) ──
     if parsed.path == "/api/memory/write":
@@ -17701,6 +17765,18 @@ def handle_patch(handler, parsed) -> bool:
         return True
     if parsed.path.startswith("/api/mcp/servers/"):
         name = parsed.path[len("/api/mcp/servers/"):]
+        if sensei_backend.is_sensei_backend():
+            from urllib.parse import unquote
+            name = unquote(name)
+            if not name:
+                return bad(handler, "name is required")
+            if "enabled" not in body:
+                return bad(handler, "enabled field is required")
+            result = sensei_backend.toggle_connector(name, bool(body.get("enabled")))
+            if not result.get("ok"):
+                status = 404 if "not found" in str(result.get("error", "")).lower() else 400
+                return j(handler, result, status=status)
+            return j(handler, result)
         return _handle_mcp_server_toggle(handler, name, body)
     if parsed.path.startswith("/api/kanban/"):
         from api.kanban_bridge import handle_kanban_patch
@@ -17733,6 +17809,16 @@ def handle_delete(handler, parsed) -> bool:
         return True
     if parsed.path.startswith("/api/mcp/servers/"):
         name = parsed.path[len("/api/mcp/servers/"):]
+        if sensei_backend.is_sensei_backend():
+            from urllib.parse import unquote
+            name = unquote(name)
+            if not name:
+                return bad(handler, "name is required")
+            result = sensei_backend.remove_connector(name)
+            if not result.get("ok"):
+                status = 404 if "not found" in str(result.get("error", "")).lower() else 400
+                return j(handler, result, status=status)
+            return j(handler, result)
         return _handle_mcp_server_delete(handler, name)
     if parsed.path == "/api/prompts":
         pid = str(body.get("id") or "").strip()
