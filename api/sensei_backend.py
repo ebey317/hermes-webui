@@ -24,10 +24,7 @@ import json
 import os
 import re
 import subprocess
-import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -44,25 +41,29 @@ _SOURCE_TEXT_LIMIT = 2000
 # back. The registry calls are the slow part; everything else is local.
 _LIBRARY_TIMEOUT_S = 60
 
-# How long we wait for the registry HTTP GET (the WebUI itself fetching).
-_REGISTRY_TIMEOUT_S = 15
 
-# Where the MCP Registry lives. Same URL the connector-library skill uses.
-_REGISTRY_BASE = "https://registry.modelcontextprotocol.io/v0/servers"
+
+
+def _user_home() -> Path:
+    """The person's real home folder. The WebUI service runs with its own
+    HOME (~/.master-ai-webui/home), where Sensei's skills and connectors don't
+    live, so the service sets MASTER_AI_USER_HOME to the real one."""
+    override = os.environ.get("MASTER_AI_USER_HOME", "").strip()
+    return Path(override).expanduser() if override else Path.home()
 
 
 def _skills_root() -> Path:
     override = os.environ.get("MASTER_AI_SKILLS_ROOT", "").strip()
     if override:
         return Path(override).expanduser()
-    return Path(os.path.expanduser("~/.master_ai_skills"))
+    return _user_home() / ".master_ai_skills"
 
 
 def _mcp_root() -> Path:
     override = os.environ.get("MASTER_AI_MCP_ROOT", "").strip()
     if override:
         return Path(override).expanduser()
-    return Path(os.path.expanduser("~/.master_ai_mcp"))
+    return _user_home() / ".master_ai_mcp"
 
 
 def is_sensei_backend() -> bool:
@@ -174,6 +175,15 @@ def parse_simple_frontmatter(content: str) -> dict[str, str]:
     return out
 
 
+# Skill and connector names come from the browser. Only plain names: no "/",
+# no "..", so a request can never reach outside the skills or connector folder.
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+
+
+def _safe_name(name: str) -> bool:
+    return bool(_SAFE_NAME.fullmatch(name or "")) and ".." not in name
+
+
 def _skill_exists(root: Path, name: str) -> bool:
     """True when a folder named *name* exists and contains a SKILL.md.
 
@@ -183,7 +193,7 @@ def _skill_exists(root: Path, name: str) -> bool:
     """
     if not root.exists():
         return False
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_\-/]*", name or ""):
+    if not _safe_name(name):
         return False
     direct = root / name
     if direct.is_dir() and (direct / "SKILL.md").exists():
@@ -307,7 +317,9 @@ def list_skills() -> dict[str, Any]:
             continue
         head = content[:_FRONTMATTER_HEAD_BYTES]
         meta = parse_simple_frontmatter(head)
-        name = str(meta.get("name") or entry.name)[:64]
+        # The folder name is the skill's ID everywhere in Sensei (skill run,
+        # use skill, disabled.json), so the page uses it too.
+        name = entry.name[:64]
         description = str(meta.get("description") or "").strip()
         if not description:
             # Strip the frontmatter and take the first body line.
@@ -337,7 +349,7 @@ def list_skills() -> dict[str, Any]:
 def read_skill_content(name: str) -> dict[str, Any] | None:
     """Return the full SKILL.md for one skill, or None if not found."""
     root = _skills_root()
-    if not root.exists():
+    if not root.exists() or not _safe_name(name):
         return None
     # Prefer exact folder match; fall back to frontmatter-name match.
     skill_dir = root / name
@@ -419,13 +431,28 @@ def _server_status(cfg: dict[str, Any], enabled: bool, valid: Any) -> str:
     return "configured"
 
 
+def _public_url(url: Any) -> str | None:
+    """Scheme + host + path only: a key can hide in user:pass@ or ?token=."""
+    if not url:
+        return None
+    try:
+        u = urllib.parse.urlsplit(str(url))
+    except ValueError:
+        return None
+    host = u.hostname or ""
+    port = f":{u.port}" if u.port else ""
+    return f"{u.scheme}://{host}{port}{u.path}" if u.scheme and host else None
+
+
 def list_connectors() -> dict[str, Any]:
     """Return Sensei's connector inventory from ~/.master_ai_mcp/servers.json.
 
     Each entry has: name, transport, url, command, args, enabled, tool_count,
     tool_names, signed_in (oauth/<name>.json exists), valid, problems,
-    server_info, status, added, last_validated. ``env`` and ``headers`` are
-    deliberately NOT exposed — the WebUI never displays secret material.
+    server_info, status, added, last_validated. ``env``, ``headers`` and
+    ``args`` are never exposed, the url loses any user:pass@ or ?query, and
+    the command is shown by program name only: the WebUI never displays
+    secret material.
     """
     root = _mcp_root()
     data, err = _read_servers_file(root)
@@ -462,9 +489,10 @@ def list_connectors() -> dict[str, Any]:
         entry: dict[str, Any] = {
             "name": name,
             "transport": transport,
-            "url": cfg.get("url"),
-            "command": cfg.get("command"),
-            "args": cfg.get("args", []) if isinstance(cfg.get("args"), list) else [],
+            "url": _public_url(cfg.get("url")),
+            # Program name only: arguments can carry keys (--api-key ...).
+            "command": Path(str(cfg["command"])).name if cfg.get("command") else None,
+            "args": [],
             "enabled": enabled,
             "tool_count": len(tool_names),
             "tool_names": [str(t) for t in tool_names],
@@ -548,142 +576,82 @@ def _library_path() -> Path:
     return _skills_root() / "connector-library" / "library_core.py"
 
 
-def run_library(argv: list[str], timeout: int = _LIBRARY_TIMEOUT_S) -> dict[str, Any]:
-    """Run connector-library/library_core.py with *argv* and capture stdout.
+def _sensei_code_dir() -> Path:
+    """Where Sensei's own modules live (mcp_oauth, sensei_mcp_client): the
+    folder of the real master_ai.py that ~/scripts/master_ai.py points at."""
+    override = os.environ.get("MASTER_AI_CODE_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return (_user_home() / "scripts" / "master_ai.py").resolve().parent
 
-    The library is a subprocess, not an import, so its private deps
-    (``mcp_oauth``, ``sensei_mcp_client``) never load inside the WebUI process.
-    Output is the same plain text the library prints to a terminal — the
-    WebUI just renders it verbatim into the "Add connector" dialog.
+
+def _sensei_python() -> str:
+    """Sensei's interpreter, not the WebUI venv: the library imports Sensei
+    modules whose dependencies live with Sensei."""
+    return os.environ.get("MASTER_AI_PYTHON", "").strip() or "/usr/bin/python3"
+
+
+def run_library(argv: list[str], stdin: str | None = None,
+                timeout: int = _LIBRARY_TIMEOUT_S) -> dict[str, Any]:
+    """Run connector-library/library_core.py --json and return its JSON.
+
+    A subprocess, not an import, so Sensei-only modules never load inside the
+    WebUI process. The pasted sign-in address goes in on stdin, never argv.
     """
     lib = _library_path()
     if not lib.is_file():
-        return {"ok": False, "error": f"library not found: {lib}"}
+        return {"ok": False, "message": f"the connector library isn't installed ({lib})"}
+    env = dict(os.environ)
+    # Sensei's code reads ~/.master_ai_mcp and saves sign-in tokens under it:
+    # it must see the real home, not the WebUI service's private one.
+    env["HOME"] = str(_user_home())
+    code = str(_sensei_code_dir())
+    env["PYTHONPATH"] = code + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     try:
-        completed = subprocess.run(
-            [sys.executable, str(lib), *argv],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
+        done = subprocess.run(
+            [_sensei_python(), str(lib), *argv, "--json"],
+            input=stdin, capture_output=True, text=True, timeout=timeout,
+            env=env, cwd=code,
         )
     except subprocess.TimeoutExpired:
-        return {"ok": False, "error": f"library timed out after {timeout}s"}
+        return {"ok": False, "message": f"the connector library took longer than {timeout}s"}
     except OSError as e:
-        return {"ok": False, "error": f"could not run library: {e}"}
-    return {
-        "ok": completed.returncode == 0,
-        "returncode": completed.returncode,
-        "stdout": completed.stdout or "",
-        "stderr": completed.stderr or "",
-    }
+        return {"ok": False, "message": f"could not run the connector library: {e}"}
+    try:
+        data = json.loads((done.stdout or "").strip().splitlines()[-1])
+    except (IndexError, json.JSONDecodeError):
+        why = (done.stderr or done.stdout or "no output").strip().splitlines()
+        return {"ok": False, "message": f"the connector library failed: {why[-1] if why else 'no output'}"}
+    return data if isinstance(data, dict) else {"ok": False, "message": "unexpected library output"}
+
+
+_REGISTRY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]{0,120}/[A-Za-z0-9][A-Za-z0-9_.\-]{0,120}")
 
 
 def connect_registry(name: str) -> dict[str, Any]:
-    """Step 1 of the "Add connector" flow: invoke ``library_core.py connect``."""
+    """Step 1 of "Add connector": returns a sign-in link when one is needed."""
+    if not _REGISTRY_NAME.fullmatch(name or ""):
+        return {"ok": False, "message": "that isn't a registry name like com.canva.mcp/mcp"}
     return run_library(["connect", name, "--yes"])
 
 
 def finish_connect(local: str, pasted: str) -> dict[str, Any]:
-    """Step 2: ``library_core.py finish`` with the address pasted back by the user."""
-    return run_library(["finish", local, pasted])
-
-
-# ────────────────────────────────────────────── MCP Registry search proxy ──
-
-
-def _registry_search_via_library(query: str, limit: int = 8) -> dict[str, Any] | None:
-    """Try ``library_core.py`` first; it ranks results so the company's own
-    connector beats lookalikes. Returns None on failure so the caller can fall
-    back to a direct registry GET."""
-    lib = _library_path()
-    if not lib.is_file():
-        return None
-    try:
-        completed = subprocess.run(
-            [sys.executable, str(lib), "search", query],
-            capture_output=True,
-            text=True,
-            timeout=_LIBRARY_TIMEOUT_S,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return None
-    if completed.returncode != 0 or not completed.stdout:
-        return None
-    return {
-        "ok": True,
-        "via": "library",
-        "output": completed.stdout,
-        "stderr": completed.stderr or "",
-    }
-
-
-def _registry_search_direct(query: str, limit: int = 8) -> dict[str, Any]:
-    """Direct GET against the registry. Used when library_core.py is missing
-    or its subprocess failed — we still want the page to show real results."""
-    url = f"{_REGISTRY_BASE}?{urllib.parse.urlencode({'search': query, 'limit': max(limit * 6, 50)})}"
-    try:
-        req = urllib.request.Request(url, headers={"Accept": "application/json",
-                                                   "User-Agent": "master-ai-webui"})
-        with urllib.request.urlopen(req, timeout=_REGISTRY_TIMEOUT_S) as r:
-            raw = json.loads(r.read().decode("utf-8"))
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError, json.JSONDecodeError) as e:
-        return {"ok": False, "error": f"registry unreachable: {e}", "results": []}
-    servers = raw.get("servers", []) if isinstance(raw, dict) else []
-    if not isinstance(servers, list):
-        servers = []
-    # Keep one card per name, prefer the one marked isLatest.
-    latest: dict[str, dict[str, Any]] = {}
-    for s in servers:
-        if not isinstance(s, dict):
-            continue
-        v = s.get("server", s)
-        if not isinstance(v, dict):
-            continue
-        meta = (s.get("_meta") or {}).get("io.modelcontextprotocol.registry/official") or {}
-        if not isinstance(meta, dict):
-            meta = {}
-        if meta.get("status") in ("deleted", "deprecated"):
-            continue
-        name = v.get("name")
-        if not name:
-            continue
-        if name not in latest or meta.get("isLatest"):
-            latest[name] = v
-    cards: list[dict[str, Any]] = []
-    for name, v in latest.values():
-        remotes = v.get("remotes") or []
-        if not isinstance(remotes, list):
-            remotes = []
-        remote = None
-        for r in remotes:
-            if isinstance(r, dict) and r.get("url", "").startswith("https://") and r.get("type") in ("streamable-http", "sse"):
-                remote = r
-                break
-        cards.append({
-            "name": name,
-            "description": (v.get("description") or "").strip()[:240],
-            "title": v.get("title"),
-            "version": v.get("version"),
-            "remote_url": remote.get("url") if isinstance(remote, dict) else None,
-            "remote_type": remote.get("type") if isinstance(remote, dict) else None,
-            "online": remote is not None,
-        })
-    cards.sort(key=lambda c: c["name"])
-    return {"ok": True, "via": "registry", "results": cards[:limit], "count": len(cards[:limit])}
+    """Step 2: the address the browser landed on after Allow."""
+    if not _safe_name(local) or "/" in local:
+        return {"ok": False, "message": "bad connector name"}
+    pasted = (pasted or "").strip()
+    if not pasted:
+        return {"ok": False, "message": "paste the whole address from the page you landed on"}
+    return run_library(["finish", local, "-"], stdin=pasted)
 
 
 def registry_search(query: str, limit: int = 8) -> dict[str, Any]:
-    """Search the MCP Registry for *query*; prefer the library's ranked cards.
-
-    Falls back to a direct registry GET when the library is missing or its
-    subprocess failed. The library prints multi-line plain-text cards; the
-    direct call returns structured JSON we keep so the WebUI can render
-    either shape.
-    """
-    q = (query or "").strip()
+    """Search the official MCP Registry, ranked so a company's own connector
+    beats lookalikes (the library does the ranking)."""
+    q = (query or "").strip()[:80]
     if not q:
-        return {"ok": False, "error": "query is required", "results": []}
-    via_library = _registry_search_via_library(q, limit=limit)
-    if via_library is not None and via_library.get("output"):
-        return via_library
-    return _registry_search_direct(q, limit=limit)
+        return {"ok": False, "message": "type what you're looking for", "results": []}
+    data = run_library(["search", q])
+    results = data.get("results") if isinstance(data.get("results"), list) else []
+    return {"ok": bool(data.get("ok")), "results": results[:limit],
+            "message": data.get("message", "")}

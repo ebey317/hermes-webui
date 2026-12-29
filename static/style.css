@@ -7356,3 +7356,27 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
   .common-ai-input{min-height:44px;font-size:16px;}
   .common-ai-gate-actions{flex-wrap:wrap;}
 }
+
+/* ── Sensei Skills / Connectors: source+license line, signed-in badge, Add connector box ── */
+.skill-meta{font-size:11px;color:var(--muted);margin-top:2px}
+.skill-license,.skill-source{cursor:help}
+.mcp-signedin-badge{font-size:10px;padding:1px 6px;border-radius:8px;background:var(--accent-bg);color:var(--accent-text);margin-left:4px}
+.add-connector-modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px;z-index:9999;overflow-y:auto}
+.add-connector-box{background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:10px;width:min(560px,100%);padding:16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+.add-connector-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.add-connector-head h3{margin:0;font-size:16px}
+.add-connector-intro{color:var(--muted);font-size:12px;margin:6px 0 12px}
+.add-connector-search{display:flex;gap:6px}
+.add-connector-search input{flex:1;background:var(--input-bg);color:var(--text);border:1px solid var(--border2);border-radius:6px;padding:6px 8px;font-size:13px}
+.add-connector-status{color:var(--muted);font-size:12px;margin:8px 0;white-space:pre-wrap}
+.add-connector-results{display:flex;flex-direction:column;gap:8px}
+.add-connector-card{border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.add-connector-card-top{display:flex;gap:6px;align-items:baseline;word-break:break-all}
+.add-connector-num{color:var(--accent);font-weight:700}
+.add-connector-desc{font-size:12px}
+.add-connector-who{font-size:11px;color:var(--muted)}
+.add-connector-card .sm-btn{align-self:flex-start}
+.add-connector-finish h4{margin:14px 0 6px;font-size:14px}
+.add-connector-steps{margin:0 0 8px 18px;padding:0;font-size:12px}
+.add-connector-link{display:inline-block;margin:4px 0 8px;font-weight:600;color:var(--accent)}
+.add-connector-paste{width:100%;box-sizing:border-box;background:var(--input-bg);color:var(--text);border:1px solid var(--border2);border-radius:6px;padding:6px 8px;font-family:var(--font-mono);font-size:12px;margin-bottom:6px}

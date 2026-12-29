@@ -13232,7 +13232,7 @@ function loadMcpServers(){
     // gates the dialog to the Sensei backend (which is the only one that has
     // a connector library to install against) and disappears for Hermes
     // profiles whose connectors are managed in config.yaml.
-    const isSensei = r && (r.backend === 'sensei' || r.toggle_supported === true && r.reload_required === false && (!Array.isArray(r.servers) || r.servers.some(s => typeof s.signed_in === 'boolean')));
+    const isSensei = !!(r && r.backend === 'sensei');
     const addBtn = isSensei
       ? `<button type="button" class="sm-btn mcp-add-connector-btn" onclick="openAddConnectorDialog()" style="margin-bottom:8px;width:100%;padding:6px;font-size:12px;font-weight:600" data-i18n-title="mcp_add_connector_btn">${esc(t('mcp_add_connector_btn'))}</button>`
       : '';
@@ -13606,4 +13606,137 @@ function updateNotificationPermissionStatus(){
     btn.setAttribute('aria-disabled', granted?'true':'false');
   }
   if(btnWrap) btnWrap.title=label;
+}
+
+
+// ── Add connector (Sensei backend only) ──────────────────────────────────
+// Search the official MCP registry -> Connect -> open the sign-in link ->
+// paste back the address the browser lands on -> Finish. Everything the
+// server sends is set with textContent (never innerHTML), and only https
+// sign-in links are made clickable.
+function _acEl(tag, cls, text){
+  const el=document.createElement(tag);
+  if(cls) el.className=cls;
+  if(text!==undefined&&text!==null) el.textContent=String(text);
+  return el;
+}
+
+function closeAddConnectorDialog(){
+  const m=document.getElementById('addConnectorModal');
+  if(m) m.remove();
+}
+
+function openAddConnectorDialog(){
+  closeAddConnectorDialog();
+  const overlay=_acEl('div','add-connector-modal');
+  overlay.id='addConnectorModal';
+  overlay.onclick=(e)=>{ if(e.target===overlay) closeAddConnectorDialog(); };
+  const box=_acEl('div','add-connector-box');
+  const head=_acEl('div','add-connector-head');
+  head.append(_acEl('h3','',t('mcp_add_connector_title')));
+  const x=_acEl('button','sm-btn',t('mcp_add_connector_close'));
+  x.type='button'; x.onclick=closeAddConnectorDialog;
+  head.append(x);
+  box.append(head, _acEl('p','add-connector-intro',t('mcp_add_connector_intro')));
+
+  const form=_acEl('form','add-connector-search');
+  const input=_acEl('input');
+  input.type='search'; input.placeholder=t('mcp_add_connector_search_placeholder');
+  input.setAttribute('aria-label',t('mcp_add_connector_search_label'));
+  const go=_acEl('button','sm-btn',t('mcp_add_connector_search_btn'));
+  go.type='submit';
+  form.append(input,go);
+  const status=_acEl('div','add-connector-status');
+  const results=_acEl('div','add-connector-results');
+  const finish=_acEl('div','add-connector-finish');
+  box.append(form,status,results,finish);
+  overlay.append(box);
+  document.body.append(overlay);
+  input.focus();
+
+  form.onsubmit=async(e)=>{
+    e.preventDefault();
+    const q=input.value.trim();
+    if(!q) return;
+    results.replaceChildren(); finish.replaceChildren();
+    status.textContent=t('mcp_add_connector_search_running');
+    let r;
+    try{ r=await api('/api/mcp/servers/search',{method:'POST',body:JSON.stringify({query:q})}); }
+    catch(err){ status.textContent=t('mcp_add_connector_search_failed',err.message||String(err)); return; }
+    const list=(r&&Array.isArray(r.results))?r.results:[];
+    if(!r||!r.ok){ status.textContent=t('mcp_add_connector_search_failed',(r&&r.message)||'no answer'); return; }
+    status.textContent=list.length?'':t('mcp_add_connector_search_empty');
+    list.forEach((c,i)=>results.append(_acCard(c,i+1,status,finish)));
+  };
+}
+
+function _acCard(c,num,status,finish){
+  const card=_acEl('div','add-connector-card');
+  const top=_acEl('div','add-connector-card-top');
+  top.append(_acEl('span','add-connector-num',num+'.'), _acEl('strong','',c.name));
+  card.append(top, _acEl('div','add-connector-desc',c.description||''), _acEl('div','add-connector-who',c.who||''));
+  const btn=_acEl('button','sm-btn');
+  btn.type='button';
+  if(c.connected){ btn.textContent=t('mcp_add_connector_connected'); btn.disabled=true; }
+  else if(!c.online){ btn.textContent='Installs a program — not from here yet'; btn.disabled=true; }
+  else { btn.textContent=t('mcp_add_connector_connect_btn'); btn.onclick=()=>_acConnect(c,btn,status,finish); }
+  card.append(btn);
+  return card;
+}
+
+async function _acConnect(c,btn,status,finish){
+  btn.disabled=true; btn.textContent=t('mcp_add_connector_connecting');
+  finish.replaceChildren();
+  let r;
+  try{ r=await api('/api/mcp/servers/connect',{method:'POST',body:JSON.stringify({name:c.name})}); }
+  catch(err){ r={ok:false,message:err.message||String(err)}; }
+  if(!r||!r.ok){
+    btn.disabled=false; btn.textContent=t('mcp_add_connector_connect_btn');
+    status.textContent=t('mcp_add_connector_failed',(r&&r.message)||'no answer');
+    return;
+  }
+  if(!r.link){  // connected without a sign-in
+    btn.textContent=t('mcp_add_connector_connected');
+    status.textContent=r.message||t('mcp_add_connector_connected');
+    loadMcpServers();
+    return;
+  }
+  btn.textContent=t('mcp_add_connector_connecting');
+  const local=r.local||'';
+  finish.append(_acEl('h4','',t('mcp_add_connector_finish_title',local)));
+  const steps=_acEl('ol','add-connector-steps');
+  ['mcp_add_connector_finish_step1','mcp_add_connector_finish_step2','mcp_add_connector_finish_step3']
+    .forEach(k=>steps.append(_acEl('li','',t(k))));
+  finish.append(steps);
+  const link=String(r.link||'');
+  if(/^https:\/\//i.test(link)){
+    const a=_acEl('a','add-connector-link',t('mcp_add_connector_sign_in_link'));
+    a.href=link; a.target='_blank'; a.rel='noopener noreferrer';
+    finish.append(a);
+  } else {
+    finish.append(_acEl('div','add-connector-status','The sign-in link looks wrong, so it was not opened.'));
+  }
+  const paste=_acEl('textarea','add-connector-paste');
+  paste.rows=3; paste.placeholder=t('mcp_add_connector_paste_placeholder');
+  const done=_acEl('button','sm-btn',t('mcp_add_connector_finish_btn'));
+  done.type='button';
+  const out=_acEl('div','add-connector-status');
+  done.onclick=async()=>{
+    const pasted=paste.value.trim();
+    if(!pasted) return;
+    done.disabled=true; out.textContent=t('mcp_add_connector_connecting');
+    let f;
+    try{ f=await api('/api/mcp/servers/finish',{method:'POST',body:JSON.stringify({local,pasted})}); }
+    catch(err){ f={ok:false,message:err.message||String(err)}; }
+    paste.value='';  // the code is single-use; don't leave it on screen
+    if(f&&f.ok){
+      out.textContent=f.message||t('mcp_add_connector_connected');
+      btn.textContent=t('mcp_add_connector_connected');
+      loadMcpServers();
+    } else {
+      done.disabled=false;
+      out.textContent=t('mcp_add_connector_finish_failed',(f&&f.message)||'no answer');
+    }
+  };
+  finish.append(paste,done,out);
 }
