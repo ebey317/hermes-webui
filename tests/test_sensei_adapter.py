@@ -571,8 +571,8 @@ def test_server_executed_directives_continue_to_final_answer(sensei_server, fake
     raw_reply = (
         "RUN cat ~/.master_ai_mcp*.json 2>/dev/null; cat ~/.mcp.json 2>/dev/null; "
         "cat ~/.config/master-ai/mcp* 2>/dev/null\n"
-        "RUN grep -A5 -B5 -i canva /home/elijah/CLAUDE.md "
-        "/home/elijah/.claude/settings.json 2>/dev/null"
+        "RUN grep -A5 -B5 -i canva /home/user/CLAUDE.md "
+        "/home/user/.claude/settings.json 2>/dev/null"
     )
     final_reply = "No - the Canva sign-in was started but never finished."
     script = [
