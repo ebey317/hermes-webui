@@ -33,6 +33,7 @@ Hard rules (from the Sensei cross-check of stt_server.py):
 import json
 import logging
 import os
+import re
 import socket
 import threading
 import urllib.error
@@ -334,10 +335,12 @@ class SenseiEventTranslator:
         )
 
     def on_text_content(self, payload: dict):
+        # /agui/run currently sends one full reply after all action cards. Buffer
+        # it until RUN_FINISHED so the adapter can suppress protocol directives
+        # and continue server-executed turns before showing a final answer.
         delta = payload.get("delta") or ""
         if delta:
             self.reply_text += str(delta)
-            self._emit("token", {"text": str(delta)})
 
     def on_run_finished(self, payload: dict):
         self.route = payload.get("route")
@@ -383,6 +386,19 @@ def approval_needed(action: dict) -> bool:
 def server_executed(action: dict) -> bool:
     """True for _server_results rows (RUN/READ/... already run server-side)."""
     return bool(isinstance(action, dict) and action.get("executed"))
+
+
+_RAW_DIRECTIVE_RE = re.compile(r"^[ \t]*(?:RUN|READ)(?:[ \t]+|:[ \t]*)")
+
+
+def _user_visible_reply(text) -> str:
+    """Keep Sensei's terminal directives out of chat text and persistence."""
+    value = str(text or "")
+    lines = value.splitlines(keepends=True)
+    visible = [line for line in lines if not _RAW_DIRECTIVE_RE.match(line)]
+    if len(visible) == len(lines):
+        return value
+    return "".join(visible).strip()
 
 
 # ── The adapter ───────────────────────────────────────────────────────────
@@ -471,6 +487,16 @@ class SenseiChatAdapter:
         except Exception:
             pass
 
+    def _record_reply(self, stream_id: str, reply, emit) -> str:
+        """Emit and persist one sanitized reply, never raw RUN/READ directives."""
+        visible = _user_visible_reply(reply)
+        if not visible:
+            return ""
+        self._replies.append(visible)
+        emit("token", {"text": visible})
+        self._accumulate_token(stream_id, visible)
+        return visible
+
     # -- main entry (runs in the worker thread _start_run spawns) --------------
     def start_run(
         self,
@@ -551,26 +577,32 @@ class SenseiChatAdapter:
                     )
             assert result is not None  # set by round 0 or the previous continue
             reply = str(result.get("reply") or translator.reply_text or "")
-            self._replies.append(reply)
-            # Round 0's /agui/run SSE already streamed the reply as token(s);
-            # blocking-shape results (continue rounds, tests) still need one.
-            if reply and not translator.reply_text:
-                translator.reply_text = reply
-                emit("token", {"text": reply})
-                self._accumulate_token(stream_id, reply)
+            self._record_reply(stream_id, reply, emit)
             actions = translator.final_actions(result)
             self._emit_action_cards(translator, actions, emit)
             # Approval phase: every needs-approval action becomes one card,
             # decided through the REAL respond path, then ONE /chat/continue.
             pending = [a for a in actions if approval_needed(a)]
             pending.extend(self._blocked_to_actions(translator))
-            if not pending:
+            # Sensei's /agui/run RUN_FINISHED omits the API result's done flag.
+            # Executed actions are therefore the authoritative signal that the
+            # model must receive another round to answer from their real output.
+            continue_after_execution = (
+                not pending
+                and not result.get("done")
+                and any(server_executed(a) for a in actions)
+            )
+            if not pending and not continue_after_execution:
                 self._finish(
                     session_id, stream_id, translator, result, emit, terminal_note=None
                 )
                 return
-            decisions = self._await_decisions(
-                session_id, stream_id, pending, translator, emit, put
+            decisions = (
+                self._await_decisions(
+                    session_id, stream_id, pending, translator, emit, put
+                )
+                if pending
+                else []
             )
             if decisions is None:  # cancelled while parked
                 emit(
@@ -585,7 +617,7 @@ class SenseiChatAdapter:
             any_approved = any(
                 choice in ("once", "session", "always") for _action, choice in decisions
             )
-            if not any_approved:
+            if pending and not any_approved:
                 self._finish(
                     session_id,
                     stream_id,
@@ -722,9 +754,7 @@ class SenseiChatAdapter:
                 # Terminal: render the closing reply, then close. No parking:
                 # done means the server closed the turn.
                 reply2 = str(result.get("reply") or "")
-                if reply2:
-                    emit("token", {"text": reply2})
-                    self._accumulate_token(stream_id, reply2)
+                self._record_reply(stream_id, reply2, emit)
                 actions2 = result.get("actions")
                 if isinstance(actions2, list):
                     self._emit_action_cards(
@@ -784,9 +814,7 @@ class SenseiChatAdapter:
                 elif event == "TEXT_MESSAGE_START":
                     pass
                 elif event == "TEXT_MESSAGE_CONTENT":
-                    before = len(translator.reply_text)
                     translator.on_text_content(payload)
-                    self._accumulate_token(stream_id, translator.reply_text[before:])
                 elif event == "TEXT_MESSAGE_END":
                     pass
                 elif event == "RUN_FINISHED":

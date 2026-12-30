@@ -564,6 +564,79 @@ def test_server_executed_result_displayed_no_approval(sensei_server, fake):
     assert fake.continue_bodies() == []
 
 
+def test_server_executed_directives_continue_to_final_answer(sensei_server, fake):
+    """Replay the Canva session shape: raw RUN text, executed card, no done flag."""
+    base = sensei_server
+    sid = make_session(base)
+    raw_reply = (
+        "RUN cat ~/.master_ai_mcp*.json 2>/dev/null; cat ~/.mcp.json 2>/dev/null; "
+        "cat ~/.config/master-ai/mcp* 2>/dev/null\n"
+        "RUN grep -A5 -B5 -i canva /home/elijah/CLAUDE.md "
+        "/home/elijah/.claude/settings.json 2>/dev/null"
+    )
+    final_reply = "No - the Canva sign-in was started but never finished."
+    script = [
+        ("RUN_STARTED", {"runId": "r-canva", "ts": "t"}),
+        ("TOOL_CALL_START", {"toolCallId": "tc-canva", "toolCallName": "RUN"}),
+        (
+            "TOOL_CALL_ARGS",
+            {
+                "toolCallId": "tc-canva",
+                "args": {
+                    "id": "a-canva",
+                    "kind": "RUN",
+                    "target": "grep -i canva ~/.master_ai_mcp/servers.json",
+                    "status": "success",
+                    "executed": True,
+                    "observed_text": "",
+                },
+            },
+        ),
+        ("TOOL_CALL_RESULT", {"toolCallId": "tc-canva", "result": None}),
+        # The real /agui/run route sends one full-string delta after the cards.
+        ("TEXT_MESSAGE_CONTENT", {"messageId": "m-canva", "delta": raw_reply}),
+        (
+            "RUN_FINISHED",
+            {
+                "runId": "r-canva",
+                "route": "local",
+                "model": "minimax-m3:cloud",
+                "latency_ms": 7,
+                "turn_id": "t-canva",
+                # Deliberately no done/actions/reply: matches Sensei's SSE route.
+            },
+        ),
+    ]
+    fake.continue_script = [
+        {
+            "reply": final_reply,
+            "route": "local",
+            "model": "minimax-m3:cloud",
+            "actions": [],
+            "blocked_actions": [],
+            "turn_id": "t-canva-final",
+            "done": True,
+        }
+    ]
+
+    _, events = run_script(
+        base, fake, sid, "check Canva", script, continue_script=fake.continue_script
+    )
+
+    bodies = fake.continue_bodies()
+    assert len(bodies) == 1, bodies
+    assert bodies[0]["parent_turn_id"] == "t-canva"
+    assert bodies[0]["action_results"] == []
+    texts = [d.get("text", "") for d in events_of(events, "token")]
+    assert texts == [final_reply], events
+    assert not any(
+        line.lstrip().startswith(("RUN ", "RUN:", "READ ", "READ:"))
+        for text in texts
+        for line in text.splitlines()
+    ), texts
+    assert events_of(events, "approval") == []
+
+
 # ── Approvals through the real respond path ────────────────────────────────
 def wait_pending(base, sid, timeout_s=60):
     deadline = time.time() + timeout_s
@@ -1089,7 +1162,7 @@ def test_translator_collects_args_and_emits_cards():
     assert tr.reply_text == "hi"
     assert tr.final_actions({}) == [action]
     kinds = [e for e, _ in seen]
-    assert kinds == ["tool", "token"]
+    assert kinds == ["tool"]  # reply text is buffered until RUN_FINISHED
     assert seen[0][1]["tid"] == "x"
 
 
