@@ -1212,3 +1212,13 @@ def test_translator_blocked_merges_buffered_args():
     assert cand["status"] == "waiting_for_approval"
     assert cand["executed"] is False and cand["blocked"] is True
     assert cand["block_reason"] == "needs eyes"
+
+
+def test_skill_load_lines_are_hidden_from_the_reply():
+    from api.sensei_adapter import _user_visible_reply
+
+    text = "No Canva sign-in is finished.\nuse skill connector-library\n\nuse skill connector-library\nRUNTERM ls"
+    assert _user_visible_reply(text).strip() == "No Canva sign-in is finished."
+    # A sentence that merely mentions a skill stays.
+    keep = "You can use skill names from the list."
+    assert _user_visible_reply(keep).strip() == keep

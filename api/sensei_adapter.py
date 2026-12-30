@@ -388,7 +388,12 @@ def server_executed(action: dict) -> bool:
     return bool(isinstance(action, dict) and action.get("executed"))
 
 
-_RAW_DIRECTIVE_RE = re.compile(r"^[ \t]*(?:RUN|READ)(?:[ \t]+|:[ \t]*)")
+_RAW_DIRECTIVE_RE = re.compile(
+    r"^[ \t]*(?:(?:RUNTERM|RUN|READ)(?:[ \t]+|:[ \t]*)"
+    # Sensei's skill-load line ("use skill connector-library") is a directive
+    # too; on its own line it must never reach the user.
+    r"|(?i:use[ \t]+skill|skill:)[ \t]*[A-Za-z0-9][\w.-]*[ \t]*$)"
+)
 
 
 def _user_visible_reply(text) -> str:
